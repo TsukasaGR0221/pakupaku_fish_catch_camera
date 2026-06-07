@@ -1,0 +1,3379 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ペンギンのパクパク魚キャッチ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;800&display=swap" rel="stylesheet">
+    <script type="module">
+        import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs";
+        window.mediapipeVision = { FaceLandmarker, HandLandmarker, FilesetResolver };
+    </script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #E0F7FA, #81D4FA);
+            height: 100vh;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            touch-action: none;
+            color: #01579B;
+            user-select: none;
+        }
+        #gameContainer {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100vw;
+            height: 100vh;
+        }
+        #aspectRatioWrapper {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 1920px;
+            height: 1080px;
+            background: transparent;
+            overflow: hidden;
+            transform-origin: center;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            /* 初期値は1倍にしておき、JSで調整する。translateで中央固定 */
+            transform: translate(-50%, -50%) scale(1);
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            padding: 20px;
+        }
+        .center-screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            pointer-events: auto;
+        }
+        .hidden {
+            display: none !important;
+        }
+        
+        @keyframes flashRed {
+            0% { background-color: rgba(255, 82, 82, 0.5); }
+            100% { background-color: transparent; }
+        }
+        .damage-effect {
+            animation: flashRed 0.3s ease-out;
+        }
+
+        @keyframes timeWarningFlash {
+            0%, 100% { background-color: rgba(255, 50, 50, 0); }
+            50% { background-color: rgba(255, 50, 50, 0.25); }
+        }
+        .time-warning-effect {
+            animation: timeWarningFlash 0.5s infinite;
+        }
+
+        @keyframes timerPulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.15); }
+        }
+        .timer-pulse {
+            animation: timerPulse 0.5s ease-in-out infinite;
+        }
+
+        @keyframes countdownPop {
+            0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0; }
+            20% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
+            40% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; }
+            80% { transform: translate(-50%, -50%) scale(1.0); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(1.5); opacity: 0; }
+        }
+        .animate-countdown {
+            animation: countdownPop 1s ease-in-out;
+        }
+
+        .ice-btn {
+            background-color: #4FC3F7;
+            color: white;
+            border: 4px solid #fff;
+            box-shadow: 0 4px 0 #0288D1;
+            transition: all 0.1s;
+            text-shadow: 1px 1px 0 rgba(0,0,0,0.1);
+        }
+        .ice-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 0 0 #0288D1;
+        }
+        .ice-box {
+            background-color: rgba(255, 255, 255, 0.9);
+            border: 4px solid #B3E5FC;
+            border-radius: 20px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+
+        .pause-btn {
+            pointer-events: auto;
+            background-color: rgba(255, 255, 255, 0.8);
+            border: 2px solid #B3E5FC;
+            border-radius: 50%;
+            width: 70px;
+            height: 70px;
+            font-size: 36px;
+            color: #0288D1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.1s;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .pause-btn:hover {
+            background-color: #fff;
+            transform: scale(1.1);
+        }
+        .pause-btn:active {
+            transform: scale(0.95);
+        }
+
+        /* カスタムスクロールバー */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 12px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.05);
+            border-radius: 10px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #B3E5FC;
+            border-radius: 10px;
+            border: 3px solid transparent;
+            background-clip: content-box;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #4FC3F7;
+            background-clip: content-box;
+        }
+
+        /* === 視線入力システム === */
+        #gazePreview {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            width: 200px;
+            height: 150px;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 3px solid rgba(255, 255, 255, 0.7);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3), 0 0 20px rgba(79, 195, 247, 0.3);
+            z-index: 9999;
+            background: #1a1a2e;
+            transition: all 0.3s ease;
+            backdrop-filter: blur(10px);
+        }
+        #gazePreview.hidden {
+            display: none !important;
+        }
+        #gazePreview:hover {
+            transform: scale(1.05);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 0 30px rgba(79, 195, 247, 0.5);
+        }
+        #gazePreview video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+        #gazeStatus {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(0, 0, 0, 0.7);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            transition: all 0.3s ease;
+        }
+        #gazeStatus.hidden {
+            display: none !important;
+        }
+        .gaze-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ef4444;
+            transition: background 0.3s ease;
+        }
+        .gaze-dot.active {
+            background: #22c55e;
+            box-shadow: 0 0 10px rgba(34, 197, 94, 0.8);
+            animation: gazePulse 1.5s infinite;
+        }
+        @keyframes gazePulse {
+            0%, 100% { box-shadow: 0 0 5px rgba(34, 197, 94, 0.5); }
+            50% { box-shadow: 0 0 15px rgba(34, 197, 94, 1.0); }
+        }
+        .gaze-toggle-btn {
+            pointer-events: auto;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: 3px solid rgba(255, 255, 255, 0.5);
+            border-radius: 16px;
+            padding: 10px 20px;
+            font-size: 18px;
+            font-weight: bold;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .gaze-toggle-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+        }
+        .gaze-toggle-btn:active {
+            transform: scale(0.95);
+        }
+        .gaze-toggle-btn.active {
+            background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%);
+            box-shadow: 0 4px 15px rgba(34, 197, 94, 0.4);
+        }
+        #gazeDebugBar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 6px;
+            background: rgba(0, 0, 0, 0.2);
+            z-index: 9999;
+        }
+        #gazeDebugBar.hidden {
+            display: none !important;
+        }
+        #gazeDebugIndicator {
+            position: absolute;
+            top: -4px;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #60a5fa, #3b82f6);
+            border: 2px solid white;
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.8);
+            transform: translateX(-50%);
+            transition: left 0.05s ease-out;
+        }
+            appearance: none;
+            width: 100%;
+            height: 8px;
+            border-radius: 4px;
+            background: linear-gradient(90deg, #334155, #3b82f6, #ef4444);
+            outline: none;
+            cursor: pointer;
+        }
+        #gazeSensitivitySlider::-webkit-slider-thumb, #scanSpeedSlider::-webkit-slider-thumb, #mouthThresholdSlider::-webkit-slider-thumb, #browThresholdSlider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: white;
+            border: 3px solid #3b82f6;
+            box-shadow: 0 0 8px rgba(59, 130, 246, 0.6);
+            cursor: pointer;
+            transition: box-shadow 0.2s;
+        }
+        #gazeSensitivitySlider::-webkit-slider-thumb:hover, #scanSpeedSlider::-webkit-slider-thumb:hover, #mouthThresholdSlider::-webkit-slider-thumb:hover, #browThresholdSlider::-webkit-slider-thumb:hover {
+            box-shadow: 0 0 14px rgba(59, 130, 246, 0.9);
+        }
+        #gazeSensitivitySlider::-moz-range-thumb, #scanSpeedSlider::-moz-range-thumb, #mouthThresholdSlider::-moz-range-thumb, #browThresholdSlider::-moz-range-thumb {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: white;
+            border: 3px solid #3b82f6;
+            box-shadow: 0 0 8px rgba(59, 130, 246, 0.6);
+            cursor: pointer;
+        }
+        .sensitivity-labels {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 4px;
+            font-size: 10px;
+            color: #94a3b8;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+        }
+        /* トラッキングモード切替 */
+        .tracking-mode-group {
+            display: flex;
+            gap: 4px;
+            margin-bottom: 10px;
+        }
+        .tracking-mode-btn {
+            flex: 1;
+            padding: 7px 6px;
+            border-radius: 10px;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.08);
+            color: #94a3b8;
+            font-size: 13px;
+            font-weight: bold;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: center;
+        }
+        .tracking-mode-btn:hover {
+            background: rgba(255, 255, 255, 0.15);
+        }
+        .tracking-mode-btn.active {
+            background: linear-gradient(135deg, #3b82f6, #2563eb);
+            color: white;
+            border-color: #60a5fa;
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.4);
+        }
+        .tracking-mode-label {
+            color: #b0b8c8;
+            font-size: 11px;
+            font-weight: bold;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            margin-bottom: 5px;
+        }
+        .scan-focus {
+            box-shadow: 0 0 20px 8px rgba(255, 100, 100, 0.9) !important;
+            transform: scale(1.1) !important;
+            border-color: #ff5252 !important;
+            z-index: 100;
+            transition: all 0.2s ease-in-out;
+        }
+    </style>
+</head>
+<body>
+    <!-- 視線入力：カメラプレビュー -->
+    <div id="gazePreview" class="hidden" style="display: none !important;">
+        <video id="gazeVideo" autoplay playsinline muted></video>
+    </div>
+
+    <div id="gazeStatus" class="hidden">
+        <div class="gaze-dot" id="gazeDot"></div>
+        <span id="gazeStatusText">カメラ準備中...</span>
+    </div>
+    <div id="gazeDebugBar" class="hidden">
+        <div id="gazeDebugIndicator"></div>
+    </div>
+
+    <div id="gameContainer">
+        <div id="aspectRatioWrapper">
+            <div id="effectOverlay" class="absolute inset-0 pointer-events-none z-10"></div>
+            <canvas id="gameCanvas" width="1920" height="1080"></canvas>
+            <div id="ui-container" class="absolute top-0 left-0 w-[1920px] h-[1080px] origin-top-left pointer-events-none">
+                
+                <div id="ui-layer" class="z-20 absolute inset-0 hidden">
+                    <!-- 中央：タイトル、スキル、タイマーをここに集約 -->
+                    <div id="centerUI" class="absolute top-4 left-1/2 transform -translate-x-1/2 flex flex-col items-center pointer-events-none z-30">
+                        
+                        <!-- ゲームタイトル（START時のみ表示） -->
+                        <div id="titleContainer" class="flex flex-col items-center mb-4 transition-opacity duration-500">
+                            <h1 class="text-[3.5rem] font-black text-blue-500 tracking-wider drop-shadow-[0_5px_15px_rgba(255,255,255,0.9)] whitespace-nowrap">🐧 パクパク魚キャッチ 🐟</h1>
+                            <div class="text-2xl font-bold text-yellow-600 drop-shadow-sm" id="startHighScore">ハイスコア: 0 ポイント</div>
+                        </div>
+
+                        <!-- スキル & タイマーパネル（常に表示） -->
+                        <div class="flex flex-row items-center gap-8 pointer-events-none">
+                            <button id="btnBubble" class="pointer-events-none bg-white/80 p-3 rounded-2xl backdrop-blur-sm border-4 border-yellow-400 shadow-lg flex flex-col items-center w-[180px] opacity-90">
+                                <div class="text-[10px] font-bold text-yellow-800 mb-1">まゆげを上げる</div>
+                                <div class="text-4xl mb-1">🧲</div>
+                                <div class="text-sm font-bold text-gray-700">コインマグネット</div>
+                                <div class="w-full h-2 bg-gray-200 rounded mt-1 overflow-hidden">
+                                    <div id="bubbleCooldown" class="h-full bg-yellow-400 w-full transition-all duration-100"></div>
+                                </div>
+                            </button>
+
+                            <div id="timeContainer" class="flex flex-col items-center pointer-events-none transition-opacity duration-500 opacity-0">
+                                <div class="text-sm font-bold text-gray-600 drop-shadow-sm bg-white/50 px-3 py-0.5 rounded-full mb-1">のこりじかん</div>
+                                <div id="timeDisplay" class="text-6xl font-black text-blue-600 drop-shadow-lg select-none tracking-widest bg-white/30 backdrop-blur-md px-8 py-1 rounded-2xl border-[4px] border-white/60">60</div>
+                            </div>
+
+                            <button id="btnShield" class="pointer-events-none bg-white/80 p-3 rounded-2xl backdrop-blur-sm border-4 border-cyan-300 shadow-lg flex flex-col items-center w-[180px] opacity-90">
+                                <div class="text-[10px] font-bold text-blue-800 mb-1">口を大きく開ける</div>
+                                <div class="text-4xl mb-1">🛡️</div>
+                                <div class="text-sm font-bold text-gray-700">氷の盾(弾く)</div>
+                                <div class="w-full h-2 bg-gray-200 rounded mt-1 overflow-hidden">
+                                    <div id="shieldCooldown" class="h-full bg-cyan-400 w-full transition-all duration-100"></div>
+                                </div>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="sideUI" class="flex justify-between items-start w-full pt-4 px-4 absolute top-0 left-0 pointer-events-none hidden">
+                        <div class="flex flex-col gap-3 pointer-events-auto">
+                            <div class="flex flex-row gap-4 items-center bg-white/40 p-3 rounded-2xl backdrop-blur-sm shadow-sm border border-white/50">
+                                <div id="scoreDisplay" class="text-4xl font-bold drop-shadow-sm select-none whitespace-nowrap text-blue-900">スコア: 0 ポイント</div>
+                            </div>
+                        </div>
+                        
+                        <div class="flex flex-col items-end gap-4 pointer-events-auto">
+                            <div class="flex flex-row gap-4 items-center bg-white/40 p-3 rounded-2xl backdrop-blur-sm shadow-sm border border-white/50">
+                                <div id="highScoreDisplay" class="text-4xl font-bold drop-shadow-sm select-none whitespace-nowrap text-yellow-600">ハイスコア: 0 ポイント</div>
+                            </div>
+                            <div class="flex flex-row gap-4">
+                                <button id="pauseButton" class="pause-btn" aria-label="一時停止">⏸️</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="warningText" class="absolute top-1/3 left-1/2 transform -translate-x-1/2 text-7xl font-black text-red-600 drop-shadow-md hidden z-30 tracking-widest bg-white/90 px-12 py-4 rounded-full border-[6px] border-red-500 pointer-events-none animate-pulse">
+                        ⚠️ ウニ警報 ⚠️
+                    </div>
+
+                    <div id="timeAlertText" class="absolute top-1/3 left-[31%] transform -translate-x-1/2 text-7xl font-black text-red-400 drop-shadow-2xl hidden z-40 tracking-widest bg-black/80 px-16 py-8 rounded-full border-[8px] border-red-500 pointer-events-none animate-bounce">
+                        のこり10びょう！
+                    </div>
+
+                    <div id="countdownText" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-[15rem] font-black text-red-500 drop-shadow-[0_10px_30px_rgba(0,0,0,0.8)] hidden z-50 pointer-events-none">
+                        5
+                    </div>
+                </div>
+
+                <!-- タイトル・操作UI（トップバー形式） -->
+                <div id="startScreen" class="absolute top-10 left-10 right-10 flex flex-row items-start justify-between z-40 pointer-events-auto transition-opacity duration-500">
+                    
+                    <!-- 左側：難易度選択 -->
+                    <div class="flex flex-row items-center gap-4 bg-white/60 backdrop-blur-md p-4 rounded-3xl border border-white/50 shadow-sm">
+                        <div class="text-lg font-bold text-gray-500 ml-2">はやさ:</div>
+                        <div class="flex gap-2">
+                            <button class="diff-btn font-bold py-2 px-6 text-lg rounded-full border-2 transition-all" data-diff="easy">かんたん</button>
+                            <button class="diff-btn font-bold py-2 px-6 text-lg rounded-full border-2 transition-all" data-diff="normal">ふつう</button>
+                            <button class="diff-btn font-bold py-2 px-6 text-lg rounded-full border-2 transition-all" data-diff="hard">むずかしい</button>
+                        </div>
+                    </div>
+
+                    <!-- 中央は空けておく（ui-layerのcenterUIがここに来る） -->
+                    <div class="flex-1"></div>
+
+                    <!-- 右側：アクションボタン -->
+                    <div class="flex flex-row items-center gap-4 bg-white/60 backdrop-blur-md p-4 rounded-3xl border border-white/50 shadow-sm">
+                        <button id="settingsButtonStart" class="ice-btn bg-gray-200 border-gray-100 shadow-gray-400 font-bold py-3 px-6 rounded-full text-lg flex items-center">
+                            <span class="mr-2">⚙️</span>設定
+                        </button>
+                        <button id="gazeToggleBtn" class="gaze-toggle-btn hidden" title="Webカメラの頭の動きで操作">
+                            🙂 頭の動き
+                        </button>
+                        <button id="startButton" class="ice-btn font-bold py-3 px-10 rounded-full text-2xl">
+                            スタート
+                        </button>
+                        <button id="startFullscreenButton" class="ice-btn bg-gray-400 border-gray-200 shadow-gray-600 font-bold py-3 px-6 rounded-full text-lg">
+                            全画面
+                        </button>
+                    </div>
+
+                <!-- 全画面誘導メッセージ -->
+                <div id="fullscreenHint" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center pointer-events-auto cursor-pointer z-20 transition-all duration-500">
+                    <div class="text-4xl font-bold text-blue-500 bg-white/80 backdrop-blur-sm px-10 py-5 rounded-full shadow-xl border-4 border-blue-200 animate-bounce">
+                        画面をクリックして全画面にしてね
+                    </div>
+                </div>
+
+                </div>
+
+                <!-- スキル選択画面 -->
+                <div id="skillSelectScreen" class="center-screen hidden ice-box p-12 z-40 pointer-events-auto w-auto min-w-[700px] text-center">
+                    <h2 class="text-5xl font-black text-gray-600 mb-8">スキルはどうする？</h2>
+                    <p class="text-xl font-bold text-blue-600 mb-8 bg-blue-100 p-4 rounded-2xl border-2 border-blue-200 shadow-inner whitespace-nowrap">
+                        💡 最初はスキルなしがおすすめ！慣れてきたらスキルありにチャレンジしてみよう！
+                    </p>
+                    <div class="flex justify-center gap-8 mb-8">
+                        <button id="skillOnButton" class="ice-btn font-bold py-6 px-10 rounded-full text-4xl bg-yellow-400 border-yellow-200 shadow-yellow-600 flex flex-row items-center whitespace-nowrap">
+                            <span class="text-5xl mr-4">✨</span>
+                            スキルあり
+                        </button>
+                        <button id="skillOffButton" class="ice-btn font-bold py-6 px-10 rounded-full text-4xl bg-gray-400 border-gray-200 shadow-gray-600 flex flex-row items-center whitespace-nowrap">
+                            <span class="text-5xl mr-4">🚫</span>
+                            スキルなし
+                        </button>
+                    </div>
+                    <div class="flex justify-center">
+                        <button id="backToTitleFromSkillButton" class="ice-btn font-bold py-4 px-10 rounded-full text-2xl bg-blue-400 border-blue-200 shadow-blue-600">
+                            タイトルにもどる
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ゲーム説明画面 -->
+                <div id="howToPlayScreen" class="center-screen hidden ice-box p-12 z-40 pointer-events-auto w-[800px] text-center">
+                    <h2 class="text-5xl font-black text-gray-600 mb-8">あそびかた</h2>
+                    <div class="text-left bg-white/80 p-8 rounded-2xl mb-8 shadow-inner text-2xl font-bold text-gray-700 leading-relaxed">
+                        <p>🙂 頭を左右に動かしてペンギンを操作しよう！</p>
+                        <p class="mt-4">🐟 上から降ってくるお魚をたくさん食べてね。</p>
+                        <p class="mt-4 text-red-500">💥 トゲトゲのウニに当たるとダメージ！</p>
+                        
+                        <div class="mt-6 p-4 bg-blue-50 rounded-xl border border-blue-200">
+                            <p class="font-bold text-gray-600 mb-2">🎁 アイテム</p>
+                            <p class="text-xl">🦐 <span class="text-yellow-600">黄金のエビ</span>：超高得点ゲット！</p>
+                            <p class="text-xl mt-2">💖 <span class="text-pink-500">ハート</span>：ライフが回復するよ！</p>
+                            <p id="iceCubeInstruction" class="text-xl mt-2">🧊 <span class="text-blue-500">氷のキューブ</span>：画面の時間が止まるよ！</p>
+                        </div>
+
+                        <div id="skillInstruction" class="mt-8 pt-6 border-t-4 border-dashed border-gray-300 hidden">
+                            <p class="text-3xl text-blue-600 mb-4">✨ スキルをつかおう！</p>
+                            <p>😮 口を大きく開けると <span class="text-blue-500">氷の盾</span>！</p>
+                            <p class="mt-2">🤨 眉毛を上げると <span class="text-yellow-500">コインマグネット</span>！</p>
+                            <p class="mt-4 whitespace-nowrap">🪙 ウニを氷の盾で弾き返して魚に当てるとコインゲット！</p>
+                            <p class="mt-2 whitespace-nowrap pl-10 text-yellow-600">コインで得点アップ！</p>
+                        </div>
+                    </div>
+                    <div class="flex justify-center gap-6">
+                        <button id="backToSkillSelectButton" class="ice-btn font-bold py-6 px-10 rounded-full text-3xl bg-gray-400 border-gray-200 shadow-gray-600">
+                            もどる
+                        </button>
+                        <button id="startGameFinalButton" class="ice-btn font-bold py-6 px-16 rounded-full text-4xl bg-green-400 border-green-200 shadow-green-600">
+                            ゲームスタート！
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ポーズ画面 -->
+                <div id="pauseScreen" class="center-screen hidden ice-box p-12 z-40 pointer-events-auto w-[500px] text-center">
+                    <h2 class="text-5xl font-black text-gray-600 mb-8">休憩中...</h2>
+                    
+                    <div class="flex flex-col items-center mb-10 w-full">
+                        <div class="text-2xl font-bold text-gray-600 mb-4">魚の落ちる速さ</div>
+                        <div class="flex justify-center gap-4">
+                            <button class="diff-btn font-bold py-3 px-5 rounded-full border-4 transition-all text-xl" data-diff="easy">かんたん</button>
+                            <button class="diff-btn font-bold py-3 px-5 rounded-full border-4 transition-all text-xl" data-diff="normal">ふつう</button>
+                            <button class="diff-btn font-bold py-3 px-5 rounded-full border-4 transition-all text-xl" data-diff="hard">むずかしい</button>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col gap-6">
+                        <button id="resumeButton" class="ice-btn font-bold py-4 px-10 rounded-full text-2xl bg-green-400 border-green-200 shadow-green-600">
+                            つづける
+                        </button>
+                        <button id="settingsButtonPause" class="ice-btn bg-gray-200 border-gray-100 shadow-gray-400 font-bold py-4 px-10 rounded-full text-2xl flex justify-center items-center">
+                            <span class="mr-2">⚙️</span>設定
+                        </button>
+                        <button id="retryButton" class="ice-btn font-bold py-4 px-10 rounded-full text-2xl bg-orange-400 border-orange-200 shadow-orange-600">
+                            最初からやりなおす
+                        </button>
+                        <button id="titleButton" class="ice-btn font-bold py-4 px-10 rounded-full text-2xl bg-blue-400 border-blue-200 shadow-blue-600">
+                            タイトルへもどる
+                        </button>
+                        <button id="quitButton" class="ice-btn font-bold py-4 px-10 rounded-full text-2xl bg-gray-400 border-gray-200 shadow-gray-600">
+                            終わる
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ゲームオーバー画面 -->
+                <div id="gameOverScreen" class="center-screen hidden ice-box p-12 z-30 pointer-events-auto text-center">
+                    <h2 id="resultTitle" class="text-6xl font-black text-gray-600 mb-4">おなかいっぱい？</h2>
+                    <div class="text-8xl font-bold text-blue-500 mb-4" id="finalScore">0 ポイント</div>
+                    <div class="text-5xl font-bold text-yellow-500 mb-8 hidden animate-bounce" id="newRecordText">🎉 新記録達成！ 🎉</div>
+                    <p id="resultReason" class="text-gray-500 mb-8 font-bold text-2xl">じかんぎれ！</p>
+                    <div class="flex flex-col gap-6 items-center">
+                        <button id="restartButton" class="ice-btn bg-orange-400 font-bold py-5 px-14 rounded-full text-4xl w-full">
+                            おかわり！
+                        </button>
+                        <button id="resultTitleButton" class="ice-btn font-bold py-4 px-10 rounded-full text-2xl bg-blue-400 border-blue-200 shadow-blue-600 w-full">
+                            タイトルにもどる
+                        </button>
+                        <button id="resultQuitButton" class="ice-btn font-bold py-4 px-10 rounded-full text-2xl bg-gray-400 border-gray-200 shadow-gray-600 w-full">
+                            終わる
+                        </button>
+                    </div>
+                </div>
+
+            </div>
+            
+                <!-- 設定画面 -->
+                <div id="settingsScreen" class="center-screen hidden ice-box p-10 z-50 pointer-events-auto w-[900px]">
+                    <h2 class="text-4xl font-black text-gray-600 mb-6 text-center">⚙️ 設定</h2>
+                    
+                    <div class="flex flex-row gap-8">
+                        <!-- 左側：カメラプレビュー -->
+                        <div class="flex flex-col items-center justify-start bg-gray-100 rounded-3xl p-4 shadow-inner border-2 border-gray-200 w-1/2">
+                            <h3 class="text-xl font-bold text-gray-500 mb-4">カメラプレビュー</h3>
+                            <div class="relative w-full aspect-[4/3] bg-black rounded-2xl overflow-hidden border-4 border-gray-300 shadow-md">
+                                <canvas id="settingsPreviewCanvas" class="absolute inset-0 w-full h-full object-cover transform scale-x-[-1]"></canvas>
+                                <!-- プレビュー停止中のプレースホルダー -->
+                                <div id="settingsPreviewPlaceholder" class="absolute inset-0 flex items-center justify-center text-gray-400 font-bold text-lg">
+                                    カメラ待機中...
+                                </div>
+                            </div>
+                            <p class="text-sm font-bold text-gray-500 mt-4 text-center">
+                                点が顔の各パーツに<br>合っているか確認してください
+                            </p>
+                        </div>
+
+                        <!-- 右側：設定スライダー -->
+                        <div class="flex flex-col gap-4 w-1/2">
+                            <div>
+                                <div class="flex justify-between mb-1">
+                                    <label class="font-bold text-gray-700 text-xl">首振り感度</label>
+                                    <span id="sensitivityValue" class="text-xl font-bold text-blue-500">15.0</span>
+                                </div>
+                                <input type="range" id="gazeSensitivitySlider" min="10" max="200" value="150" step="1" class="w-full">
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>おだやか</span><span>ふつう</span><span>するどい</span></div>
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between mb-1">
+                                    <label class="font-bold text-gray-700 text-xl">スキャン速度</label>
+                                    <span id="scanSpeedValue" class="text-xl font-bold text-blue-500">1.5秒</span>
+                                </div>
+                                <input type="range" id="scanSpeedSlider" min="5" max="30" value="15" step="1" class="w-full">
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>はやい</span><span>ふつう</span><span>ゆっくり</span></div>
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between mb-1">
+                                    <label class="font-bold text-gray-700 text-xl">頷きの深さ（決定）</label>
+                                    <span id="nodThresholdValue" class="text-xl font-bold text-green-500">ふつう</span>
+                                </div>
+                                <input type="range" id="nodThresholdSlider" min="15" max="45" value="30" step="1" class="w-full">
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>浅い</span><span>ふつう</span><span>深い</span></div>
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between mb-1">
+                                    <label class="font-bold text-gray-700 text-xl">口の開け具合</label>
+                                    <span id="mouthThresholdValue" class="text-xl font-bold text-cyan-500">ふつう</span>
+                                </div>
+                                <input type="range" id="mouthThresholdSlider" min="5" max="25" value="15" step="1" class="w-full">
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>少しで発動</span><span>大きく開ける</span></div>
+                            </div>
+
+                            <div>
+                                <div class="flex justify-between mb-1">
+                                    <label class="font-bold text-gray-700 text-xl">眉毛の上げ具合</label>
+                                    <span id="browThresholdValue" class="text-xl font-bold text-yellow-500">ふつう</span>
+                                </div>
+                                <input type="range" id="browThresholdSlider" min="102" max="140" value="115" step="1" class="w-full">
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>少しで発動</span><span>大きく上げる</span></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-center mt-6">
+                        <button id="closeSettingsButton" class="ice-btn font-bold py-4 px-12 rounded-full text-3xl bg-blue-400 border-blue-200 shadow-blue-600">
+                            とじる
+                        </button>
+                    </div>
+                </div>
+
+        </div>
+    </div>
+</div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // ペンギンの色付け用オフスクリーンキャンバス
+        const offscreenCanvas = document.createElement('canvas');
+        const osCtx = offscreenCanvas.getContext('2d');
+
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const lifeDisplay = document.getElementById('lifeDisplay');
+        const timeDisplay = document.getElementById('timeDisplay');
+        const startScreen = document.getElementById('startScreen');
+        const pauseScreen = document.getElementById('pauseScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const skillSelectScreen = document.getElementById('skillSelectScreen');
+        const skillOnButton = document.getElementById('skillOnButton');
+        const skillOffButton = document.getElementById('skillOffButton');
+        const backToTitleFromSkillButton = document.getElementById('backToTitleFromSkillButton');
+        const howToPlayScreen = document.getElementById('howToPlayScreen');
+        const skillInstruction = document.getElementById('skillInstruction');
+        const iceCubeInstruction = document.getElementById('iceCubeInstruction');
+        const startGameFinalButton = document.getElementById('startGameFinalButton');
+        const backToSkillSelectButton = document.getElementById('backToSkillSelectButton');
+        
+        const startButton = document.getElementById('startButton');
+        const startFullscreenButton = document.getElementById('startFullscreenButton');
+        const restartButton = document.getElementById('restartButton');
+        const titleContainer = document.getElementById('titleContainer');
+        const timeContainer = document.getElementById('timeContainer');
+        const sideUI = document.getElementById('sideUI');
+        const uiLayer = document.getElementById('ui-layer');
+        const fullscreenHint = document.getElementById('fullscreenHint');
+        const pauseButton = document.getElementById('pauseButton');
+        const resumeButton = document.getElementById('resumeButton');
+        const retryButton = document.getElementById('retryButton');
+        const titleButton = document.getElementById('titleButton');
+        const quitButton = document.getElementById('quitButton');
+        const resultTitleButton = document.getElementById('resultTitleButton');
+        const resultQuitButton = document.getElementById('resultQuitButton');
+        const btnBubble = document.getElementById('btnBubble');
+        const btnShield = document.getElementById('btnShield');
+
+        const finalScoreDisplay = document.getElementById('finalScore');
+        const resultTitle = document.getElementById('resultTitle');
+        const resultReason = document.getElementById('resultReason');
+        const effectOverlay = document.getElementById('effectOverlay');
+        const warningText = document.getElementById('warningText'); 
+        const timeAlertText = document.getElementById('timeAlertText');
+        const countdownText = document.getElementById('countdownText');
+        const highScoreDisplay = document.getElementById('highScoreDisplay');
+        const startHighScore = document.getElementById('startHighScore');
+        const newRecordText = document.getElementById('newRecordText');
+
+        // === ゲームの状態管理変数を先頭に移動（エラー防止） ===
+        let gameState = 'START'; 
+        let isSkillEnabled = true;
+        let score = 0;
+        let highScore = localStorage.getItem('penguinHighScore') ? parseInt(localStorage.getItem('penguinHighScore')) : 0;
+        let lives = 3; 
+        let timeLeft = 60;
+        let timerInterval = null;
+        let startingAnimationId = null;
+        let isWarningActive = false; 
+
+        // === スキャン操作システム ===
+        let scanTimer = null;
+        let scanIndex = 0;
+        let scanButtons = [];
+        let scanSpeedMs = 1500;
+        let mouthThreshold = 0.15; // 0.05 ~ 0.25
+        let browThreshold = 1.15; // 1.02 ~ 1.40
+        let nodThreshold = 0.03; // 0.015 ~ 0.045
+
+        function startScan() {
+            stopScan();
+            if (gameState === 'START') {
+                scanButtons = Array.from(document.querySelectorAll('#startScreen button:not(.hidden)'));
+            } else if (gameState === 'SKILL_SELECT') {
+                scanButtons = Array.from(document.querySelectorAll('#skillSelectScreen button:not(.hidden)'));
+            } else if (gameState === 'HOW_TO_PLAY') {
+                scanButtons = Array.from(document.querySelectorAll('#howToPlayScreen button:not(.hidden)'));
+            } else if (gameState === 'PAUSED') {
+                scanButtons = Array.from(document.querySelectorAll('#pauseScreen button:not(.hidden)'));
+            } else if (gameState === 'SETTINGS') {
+                scanButtons = [document.getElementById('closeSettingsButton')];
+            } else {
+                return;
+            }
+            if (scanButtons.length === 0) return;
+            
+            scanIndex = 0;
+            updateScanFocus();
+            scanTimer = setInterval(() => {
+                if (gameState !== 'START' && gameState !== 'SKILL_SELECT' && gameState !== 'HOW_TO_PLAY' && gameState !== 'PAUSED' && gameState !== 'SETTINGS') {
+                    stopScan();
+                    return;
+                }
+                scanIndex = (scanIndex + 1) % scanButtons.length;
+                updateScanFocus();
+            }, scanSpeedMs);
+        }
+
+        function updateScanSpeed(newSpeedMs) {
+            scanSpeedMs = newSpeedMs;
+            if (scanTimer) {
+                stopScan();
+                startScan();
+            }
+        }
+
+        function stopScan() {
+            if (scanTimer) {
+                clearInterval(scanTimer);
+                scanTimer = null;
+            }
+            scanButtons.forEach(btn => btn.classList.remove('scan-focus'));
+        }
+
+        function updateScanFocus() {
+            scanButtons.forEach((btn, i) => {
+                if (i === scanIndex) btn.classList.add('scan-focus');
+                else btn.classList.remove('scan-focus');
+            });
+        }
+
+        function triggerScanClick() {
+            if ((gameState === 'START' || gameState === 'SKILL_SELECT' || gameState === 'HOW_TO_PLAY' || gameState === 'PAUSED') && scanButtons.length > 0 && scanTimer) {
+                const btn = scanButtons[scanIndex];
+                if (btn) btn.click();
+            }
+        }
+
+        // === 視線入力システム ===
+        let gazeInputEnabled = false;
+        let gazeTracker = null;
+        const gazeToggleBtn = document.getElementById('gazeToggleBtn');
+        const gazePreview = document.getElementById('gazePreview');
+        const gazeVideo = document.getElementById('gazeVideo');
+        const gazeStatus = document.getElementById('gazeStatus');
+        const gazeStatusText = document.getElementById('gazeStatusText');
+        const gazeDot = document.getElementById('gazeDot');
+        const gazeDebugBar = document.getElementById('gazeDebugBar');
+        const gazeDebugIndicator = document.getElementById('gazeDebugIndicator');
+        const gazeSensitivitySlider = document.getElementById('gazeSensitivitySlider');
+        const sensitivityValueDisplay = document.getElementById('sensitivityValue');
+
+        class GazeTracker {
+            constructor() {
+                this.faceLandmarker = null;
+                this.handLandmarker = null;
+                this.handRaisedCooldown = 0;
+                this.stream = null;
+                this.running = false;
+                this.gazeX = 0.5; // 0.0 (左) ~ 1.0 (右) の正規化値
+                this.smoothedGazeX = 0.5;
+                this.faceDetected = false;
+                this.smoothingFactor = 1.0; // 1.0 = スムージングなし（瞬間移動）
+                this.sensitivity = document.getElementById('gazeSensitivitySlider') ? parseFloat(document.getElementById('gazeSensitivitySlider').value) / 10 : 15.0; // 感度係数（スライダーで調整）
+                this.lastTimestamp = -1;
+                
+                // 頭トラッキング用ランドマーク
+                this.NOSE_TIP = 1;
+            }
+
+            async init() {
+                try {
+                    gazeStatusText.textContent = 'カメラ起動中...';
+                    
+                    // カメラ起動
+                    this.stream = await navigator.mediaDevices.getUserMedia({
+                        video: { 
+                            width: { ideal: 640 }, 
+                            height: { ideal: 480 },
+                            facingMode: 'user'
+                        }
+                    });
+                    gazeVideo.srcObject = this.stream;
+                    
+                    // ビデオのメタデータ読み込み完了を待つ
+                    await new Promise((resolve) => {
+                        gazeVideo.onloadedmetadata = () => {
+                            gazeVideo.play();
+                            resolve();
+                        };
+                    });
+
+                    gazeStatusText.textContent = 'AI読み込み中...';
+                    
+                    // MediaPipe Face Landmarker初期化
+                    // mediapipeVisionがmoduleインポートで設定されるのを待つ
+                    let waitCount = 0;
+                    while (!window.mediapipeVision && waitCount < 100) {
+                        await new Promise(r => setTimeout(r, 100));
+                        waitCount++;
+                    }
+                    
+                    if (!window.mediapipeVision) {
+                        throw new Error('MediaPipe Vision ライブラリの読み込みに失敗しました');
+                    }
+                    
+                    
+                    const { FaceLandmarker, HandLandmarker, FilesetResolver } = window.mediapipeVision;
+                    
+                    const filesetResolver = await FilesetResolver.forVisionTasks(
+                        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
+                    );
+                    
+                    this.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+                        baseOptions: {
+                            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+                            delegate: "GPU"
+                        },
+                        outputFaceBlendshapes: false,
+                        outputFacialTransformationMatrixes: false,
+                        runningMode: "VIDEO",
+                        numFaces: 1
+                    });
+
+                    this.handLandmarker = await HandLandmarker.createFromOptions(filesetResolver, {
+                        baseOptions: {
+                            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+                            delegate: "GPU"
+                        },
+                        runningMode: "VIDEO",
+                        numHands: 2
+                    });
+                    
+                    gazeStatusText.textContent = 'カメラON 🟢';
+                    gazeDot.classList.add('active');
+                    this.running = true;
+                    this.detect();
+                    
+                    return true;
+                } catch (err) {
+                    console.error('GazeTracker初期化エラー:', err);
+                    gazeStatusText.textContent = 'エラー: ' + (err.message || 'カメラ不可');
+                    return false;
+                }
+            }
+
+            detect() {
+                if (!this.running || !this.faceLandmarker) return;
+                
+                const now = performance.now();
+                if (now === this.lastTimestamp) {
+                    requestAnimationFrame(() => this.detect());
+                    return;
+                }
+                this.lastTimestamp = now;
+                
+                try {
+                    // --- 手の検出とジェスチャー判定 ---
+                    let isHandRaised = false;
+                    if (this.handLandmarker) {
+                        const handResults = this.handLandmarker.detectForVideo(gazeVideo, now);
+                        // 手が検出され、信頼度情報が存在するか
+                        if (handResults.landmarks && handResults.landmarks.length > 0 && handResults.handednesses && handResults.handednesses.length > 0) {
+                            const score = handResults.handednesses[0][0].score;
+                            // 信頼度が非常に高い（誤検知の可能性が低い）場合のみ
+                            if (score > 0.85) {
+                                // 手首(0)と中指の付け根(9)のY座標を確認（0が一番上で、1が一番下）
+                                const wristY = handResults.landmarks[0][0].y;
+                                const middleFingerBaseY = handResults.landmarks[0][9].y;
+                                
+                                // 手が画面の比較的高い位置に挙げられているか（Y座標が0.6より上）
+                                if (wristY < 0.6 || middleFingerBaseY < 0.6) {
+                                    isHandRaised = true;
+                                }
+                            }
+                        }
+                    }
+
+                    if (isHandRaised) {
+                        if (now - this.handRaisedCooldown > 2000) {
+                            // 手が検知され、クールダウン（2秒）が過ぎていればポーズ画面トグル
+                            if (gameState === 'PLAYING') {
+                                if (typeof togglePause === 'function') togglePause();
+                                this.handRaisedCooldown = now;
+                            } else if (gameState === 'PAUSED') {
+                                if (typeof togglePause === 'function') togglePause();
+                                this.handRaisedCooldown = now;
+                            }
+                        }
+                    }
+
+                    // --- 顔の検出とジェスチャー判定 ---
+                    const results = this.faceLandmarker.detectForVideo(gazeVideo, now);
+                    
+                    // 設定画面用プレビューの背景描画
+                    let settingsCtx = null;
+                    let settingsCanvas = null;
+                    if (gameState === 'SETTINGS') {
+                        settingsCanvas = document.getElementById('settingsPreviewCanvas');
+                        const placeholder = document.getElementById('settingsPreviewPlaceholder');
+                        if (settingsCanvas && gazeVideo && gazeVideo.videoWidth > 0) {
+                            if (placeholder) placeholder.style.display = 'none';
+                            settingsCtx = settingsCanvas.getContext('2d');
+                            settingsCanvas.width = gazeVideo.videoWidth;
+                            settingsCanvas.height = gazeVideo.videoHeight;
+                            settingsCtx.drawImage(gazeVideo, 0, 0, settingsCanvas.width, settingsCanvas.height);
+                        }
+                    }
+
+                    if (results.faceLandmarks && results.faceLandmarks.length > 0) {
+                        const landmarks = results.faceLandmarks[0];
+                        this.faceDetected = true;
+                        
+                        // 頭の位置を計算
+                        this.gazeX = this.calculateHeadRatio(landmarks);
+                        
+                        // 指数移動平均（EMA）によるスムージング
+                        this.smoothedGazeX = this.smoothedGazeX + this.smoothingFactor * (this.gazeX - this.smoothedGazeX);
+
+                        // 頷き（Nod）判定によるスキャン決定
+                        const nose = landmarks[1];
+                        const topLandmark = landmarks[10];
+                        const bottomLandmark = landmarks[152];
+                        if (nose && topLandmark && bottomLandmark) {
+                            const faceHeight = Math.abs(bottomLandmark.y - topLandmark.y);
+                            
+                            if (!this.baselineNoseY) {
+                                this.baselineNoseY = nose.y;
+                            } else {
+                                // ベースラインの追従を少し遅くして、急な動き（頷き）を検知しやすくする
+                                this.baselineNoseY = this.baselineNoseY * 0.95 + nose.y * 0.05;
+                            }
+                            
+                            if (faceHeight > 0) {
+                                // 鼻先が顔の高さに対してどれくらい下へ動いたか
+                                const dropRatio = (nose.y - this.baselineNoseY) / faceHeight;
+                                
+                                // 閾値を下げて反応しやすくする（顔の高さの3%分下がる）
+                                if (dropRatio > nodThreshold) {
+                                    if (!this.isNodding) {
+                                        this.isNodding = true;
+                                        // ゲーム中(PLAYING)は頷きによるポーズを無効化し、それ以外の画面でのみスキャン決定として扱う
+                                        if (gameState === 'START' || gameState === 'SKILL_SELECT' || gameState === 'HOW_TO_PLAY' || gameState === 'PAUSED') {
+                                            if (typeof triggerScanClick === 'function') triggerScanClick();
+                                        }
+                                    }
+                                } else if (dropRatio < nodThreshold * 0.5) {
+                                    this.isNodding = false;
+                                }
+                            }
+                        }
+                        
+                        // 口開け判定（氷の盾発動）
+                        const upperLip = landmarks[13];
+                        const lowerLip = landmarks[14];
+                        const top = landmarks[10];
+                        const bottom = landmarks[152];
+                        if (isSkillEnabled && upperLip && lowerLip && top && bottom) {
+                            const mouthDist = Math.abs(lowerLip.y - upperLip.y);
+                            const faceHeight = Math.abs(bottom.y - top.y);
+                            if (faceHeight > 0) {
+                                const mouthRatio = mouthDist / faceHeight;
+                                if (mouthRatio > mouthThreshold) {
+                                    if (!this.mouthWasOpen) {
+                                        this.mouthWasOpen = true;
+                                        if (typeof activateShield === 'function') {
+                                            activateShield();
+                                        }
+                                    }
+                                } else if (mouthRatio < mouthThreshold * 0.66) {
+                                    this.mouthWasOpen = false;
+                                }
+                            }
+                        }
+
+                        // 眉毛上げ判定（コインマグネット発動）
+                        const leftEyebrow = landmarks[105];
+                        const leftEye = landmarks[145]; // 目の下端を基準にして、目を見開いた影響を減らす
+                        const rightEyebrow = landmarks[334];
+                        const rightEye = landmarks[374]; // 目の下端を基準に
+                        
+                        if (isSkillEnabled && leftEyebrow && leftEye && rightEyebrow && rightEye && top && bottom) {
+                            const leftDist = Math.abs(leftEye.y - leftEyebrow.y);
+                            const rightDist = Math.abs(rightEye.y - rightEyebrow.y);
+                            const avgDist = (leftDist + rightDist) / 2;
+                            const faceHeight = Math.abs(bottom.y - top.y);
+                            
+                            if (faceHeight > 0) {
+                                const eyebrowRatio = avgDist / faceHeight;
+                                // ベースライン（平常時の眉の高さ）をキャリブレーション
+                                if (!this.baselineEyebrowRatio) {
+                                    this.baselineEyebrowRatio = eyebrowRatio;
+                                    this.baselineFrames = 1;
+                                } else if (this.baselineFrames < 30) {
+                                    // 最初の約0.5秒間（30フレーム）でベースラインを平均化
+                                    this.baselineEyebrowRatio = (this.baselineEyebrowRatio * this.baselineFrames + eyebrowRatio) / (this.baselineFrames + 1);
+                                    this.baselineFrames++;
+                                } else {
+                                    // 眉毛が閾値の倍率以上上がったら発動
+                                    if (eyebrowRatio > this.baselineEyebrowRatio * browThreshold) {
+                                        if (!this.eyebrowWasRaised) {
+                                            this.eyebrowWasRaised = true;
+                                            if (typeof activateBubble === 'function') {
+                                                activateBubble();
+                                            }
+                                        }
+                                    } else if (eyebrowRatio < this.baselineEyebrowRatio * (1.0 + (browThreshold - 1.0) * 0.5)) {
+                                        this.eyebrowWasRaised = false;
+                                    }
+                                }
+                            }
+                        }
+
+                        // 設定画面でのマーク描画
+                        if (settingsCtx && settingsCanvas) {
+                            const drawPoint = (point, color, radius = 3) => {
+                                if (!point) return;
+                                settingsCtx.beginPath();
+                                settingsCtx.arc(point.x * settingsCanvas.width, point.y * settingsCanvas.height, radius, 0, 2 * Math.PI);
+                                settingsCtx.fillStyle = color;
+                                settingsCtx.fill();
+                            };
+                            const drawLine = (p1, p2, color) => {
+                                if (!p1 || !p2) return;
+                                settingsCtx.beginPath();
+                                settingsCtx.moveTo(p1.x * settingsCanvas.width, p1.y * settingsCanvas.height);
+                                settingsCtx.lineTo(p2.x * settingsCanvas.width, p2.y * settingsCanvas.height);
+                                settingsCtx.strokeStyle = color;
+                                settingsCtx.lineWidth = 2;
+                                settingsCtx.stroke();
+                            };
+
+                            // 鼻先（緑）
+                            if (typeof nose !== 'undefined') drawPoint(nose, '#00ff00', 5);
+                            
+                            // 口（水色）
+                            if (typeof upperLip !== 'undefined' && typeof lowerLip !== 'undefined') {
+                                drawPoint(upperLip, '#00ffff', 4);
+                                drawPoint(lowerLip, '#00ffff', 4);
+                                drawLine(upperLip, lowerLip, '#00ffff');
+                            }
+                            
+                            // 眉毛（黄色）
+                            if (typeof leftEyebrow !== 'undefined' && typeof leftEye !== 'undefined') {
+                                drawPoint(leftEyebrow, '#ffff00', 4);
+                                drawPoint(leftEye, '#ffff00', 4);
+                                drawLine(leftEyebrow, leftEye, '#ffff00');
+                            }
+                            if (typeof rightEyebrow !== 'undefined' && typeof rightEye !== 'undefined') {
+                                drawPoint(rightEyebrow, '#ffff00', 4);
+                                drawPoint(rightEye, '#ffff00', 4);
+                                drawLine(rightEyebrow, rightEye, '#ffff00');
+                            }
+
+                            // 閾値を超えた場合の「OK」表示
+                            const drawText = (text, x, y, color) => {
+                                settingsCtx.save();
+                                settingsCtx.scale(-1, 1); // テキストが鏡像反転しないように再反転
+                                settingsCtx.font = "900 32px sans-serif";
+                                settingsCtx.textAlign = "center";
+                                settingsCtx.strokeStyle = "black";
+                                settingsCtx.lineWidth = 5;
+                                settingsCtx.strokeText(text, -x, y); // scale(-1, 1) をしているため X座標をマイナスにする
+                                settingsCtx.fillStyle = color;
+                                settingsCtx.fillText(text, -x, y);
+                                settingsCtx.restore();
+                            };
+
+                            if (this.isNodding && typeof nose !== 'undefined') {
+                                drawText("OK", nose.x * settingsCanvas.width + 40, nose.y * settingsCanvas.height, '#00ff00');
+                            }
+                            if (this.mouthWasOpen && typeof lowerLip !== 'undefined') {
+                                drawText("OK", lowerLip.x * settingsCanvas.width, lowerLip.y * settingsCanvas.height + 40, '#00ffff');
+                            }
+                            if (this.eyebrowWasRaised && typeof leftEyebrow !== 'undefined' && typeof rightEyebrow !== 'undefined') {
+                                const avgX = (leftEyebrow.x + rightEyebrow.x) / 2;
+                                const avgY = (leftEyebrow.y + rightEyebrow.y) / 2;
+                                drawText("OK", avgX * settingsCanvas.width, avgY * settingsCanvas.height - 30, '#ffff00');
+                            }
+                        }
+
+                        if (!gazeDot.classList.contains('active')) {
+                            gazeDot.classList.add('active');
+                            gazeStatusText.textContent = 'カメラON 🟢';
+                        }
+                    } else {
+                        this.faceDetected = false;
+                        gazeDot.classList.remove('active');
+                        gazeStatusText.textContent = '顔が見つかりません...';
+                    }
+                } catch (err) {
+                    // フレーム処理のエラーは無視して続行
+                }
+                
+                requestAnimationFrame(() => this.detect());
+            }
+
+
+
+            calculateHeadRatio(landmarks) {
+                // 鼻先のX座標で頭の向きを検出
+                // ペンギンを見たまま、頭を左右に動かして操作できる
+                const noseTip = landmarks[this.NOSE_TIP];
+                
+                // カメラは鏡像なので反転
+                const headX = 1.0 - noseTip.x;
+                
+                return Math.max(0, Math.min(1, headX));
+            }
+
+            getScreenX() {
+                // 両モード共通：絶対位置方式（瞬間移動）
+                let ratio = this.smoothedGazeX;
+                
+                const center = 0.5;
+                const deadZone = 0.01;
+                let adjusted;
+                
+                if (Math.abs(ratio - center) < deadZone) {
+                    adjusted = 0.5;
+                } else {
+                    if (ratio < center) {
+                        adjusted = 0.5 - ((center - ratio - deadZone) / (center - deadZone)) * 0.5;
+                    } else {
+                        adjusted = 0.5 + ((ratio - center - deadZone) / (center - deadZone)) * 0.5;
+                    }
+                }
+                
+                adjusted = 0.5 + (adjusted - 0.5) * this.sensitivity;
+                adjusted = Math.max(0, Math.min(1, adjusted));
+                
+                const margin = 20;
+                return margin + adjusted * (1920 - margin * 2);
+            }
+
+            stop() {
+                this.running = false;
+                if (this.stream) {
+                    this.stream.getTracks().forEach(track => track.stop());
+                    this.stream = null;
+                }
+                if (this.faceLandmarker) {
+                    this.faceLandmarker.close();
+                    this.faceLandmarker = null;
+                }
+                gazeVideo.srcObject = null;
+            }
+        }
+
+        // 視線入力のON/OFF切り替え
+        async function toggleGazeInput() {
+            if (gazeInputEnabled) {
+                // OFF
+                gazeInputEnabled = false;
+                if (gazeTracker) {
+                    gazeTracker.stop();
+                    gazeTracker = null;
+                }
+                gazePreview.classList.add('hidden');
+                gazeStatus.classList.add('hidden');
+                gazeDebugBar.classList.add('hidden');
+                gazeDebugBar.classList.add('hidden');
+                gazeToggleBtn.classList.remove('active');
+                gazeToggleBtn.innerHTML = '🙂 頭の動き';
+                if (typeof stopScan === 'function') stopScan();
+            } else {
+                // ON
+                gazeToggleBtn.innerHTML = '⏳ 起動中...';
+                gazePreview.classList.remove('hidden');
+                gazeStatus.classList.remove('hidden');
+                gazeDebugBar.classList.remove('hidden');
+                gazeDebugBar.classList.remove('hidden');
+                
+                gazeTracker = new GazeTracker();
+                const success = await gazeTracker.init();
+                
+                if (success) {
+                    gazeInputEnabled = true;
+                    gazeToggleBtn.classList.add('active');
+                    gazeToggleBtn.innerHTML = '🙂 頭の動き ON';
+                    if (typeof startScan === 'function' && gameState === 'START') startScan();
+                    
+                    // カメラ起動によってOS/ブラウザがBGMを止めてしまった場合の復帰処理
+                    if (typeof titleBgmAudio !== 'undefined' && (gameState === 'START' || gameState === 'SETTINGS')) {
+                        if (titleBgmAudio.paused && typeof audioInitialized !== 'undefined' && audioInitialized) {
+                            titleBgmAudio.play().catch(e => console.error('BGM Resume Error:', e));
+                        }
+                    } else if (typeof bgmAudio !== 'undefined' && gameState === 'PLAYING') {
+                        if (bgmAudio.paused && typeof audioInitialized !== 'undefined' && audioInitialized) {
+                            bgmAudio.play().catch(e => console.error('BGM Resume Error:', e));
+                        }
+                    }
+                } else {
+                    gazePreview.classList.add('hidden');
+                    gazeStatus.classList.add('hidden');
+                    gazeDebugBar.classList.add('hidden');
+                    gazeToggleBtn.innerHTML = '🙂 頭の動き';
+                    alert('カメラの起動に失敗しました。\nカメラの使用を許可してください。');
+                }
+            }
+        }
+
+        gazeToggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            initAudio();
+            toggleGazeInput();
+        });
+
+        // 感度スライダーのイベント
+        gazeSensitivitySlider.addEventListener('input', (e) => {
+            const val = parseInt(e.target.value) / 10;
+            sensitivityValueDisplay.textContent = val.toFixed(1);
+            if (gazeTracker) {
+                gazeTracker.sensitivity = val;
+            }
+        });
+
+        // スキャン速度スライダーのイベント
+        const scanSpeedSlider = document.getElementById('scanSpeedSlider');
+        const scanSpeedValueDisplay = document.getElementById('scanSpeedValue');
+        scanSpeedSlider.addEventListener('input', (e) => {
+            const valMs = parseInt(e.target.value) * 100;
+            scanSpeedValueDisplay.textContent = (valMs / 1000).toFixed(1) + '秒';
+            updateScanSpeed(valMs);
+        });
+
+        // 口の開け具合スライダーのイベント
+        const mouthThresholdSlider = document.getElementById('mouthThresholdSlider');
+        const mouthThresholdValueDisplay = document.getElementById('mouthThresholdValue');
+        if (mouthThresholdSlider) {
+            mouthThresholdSlider.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value) / 100;
+                mouthThreshold = val;
+                if (val <= 0.08) mouthThresholdValueDisplay.textContent = '少しで発動';
+                else if (val >= 0.2) mouthThresholdValueDisplay.textContent = '大きく開ける';
+                else mouthThresholdValueDisplay.textContent = 'ふつう';
+            });
+        }
+
+        // 頷き感度スライダーのイベント
+        const nodThresholdSlider = document.getElementById('nodThresholdSlider');
+        const nodThresholdValueDisplay = document.getElementById('nodThresholdValue');
+        if (nodThresholdSlider) {
+            nodThresholdSlider.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value) / 1000;
+                nodThreshold = val;
+                if (val <= 0.02) nodThresholdValueDisplay.textContent = '浅い';
+                else if (val >= 0.04) nodThresholdValueDisplay.textContent = '深い';
+                else nodThresholdValueDisplay.textContent = 'ふつう';
+            });
+        }
+
+        // 眉毛の上げ具合スライダーのイベント
+        const browThresholdSlider = document.getElementById('browThresholdSlider');
+        const browThresholdValueDisplay = document.getElementById('browThresholdValue');
+        if (browThresholdSlider) {
+            browThresholdSlider.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value) / 100;
+                browThreshold = val;
+                if (val <= 1.05) browThresholdValueDisplay.textContent = '少しで発動';
+                else if (val >= 1.25) browThresholdValueDisplay.textContent = '大きく上げる';
+                else browThresholdValueDisplay.textContent = 'ふつう';
+            });
+        }
+
+        // 設定画面の開閉ロジック
+        const settingsScreen = document.getElementById('settingsScreen');
+        let previousGameStateForSettings = '';
+
+        function saveSettings() {
+            const settings = {
+                gazeSensitivity: parseFloat(document.getElementById('gazeSensitivitySlider').value) / 10 || 15.0,
+                scanSpeedMs: scanSpeedMs,
+                nodThreshold: nodThreshold,
+                mouthThreshold: mouthThreshold,
+                browThreshold: browThreshold
+            };
+            localStorage.setItem('penguinSettings', JSON.stringify(settings));
+        }
+
+        function loadSettings() {
+            const saved = localStorage.getItem('penguinSettings');
+            if (saved) {
+                try {
+                    const settings = JSON.parse(saved);
+                    if (settings.gazeSensitivity) {
+                        const val = settings.gazeSensitivity;
+                        const slider = document.getElementById('gazeSensitivitySlider');
+                        if (slider) {
+                            slider.value = val * 10;
+                            document.getElementById('sensitivityValue').textContent = val.toFixed(1);
+                        }
+                        if (gazeTracker) gazeTracker.sensitivity = val;
+                    }
+                    if (settings.scanSpeedMs) {
+                        scanSpeedMs = settings.scanSpeedMs;
+                        const slider = document.getElementById('scanSpeedSlider');
+                        if (slider) {
+                            slider.value = scanSpeedMs / 100;
+                            document.getElementById('scanSpeedValue').textContent = (scanSpeedMs / 1000).toFixed(1) + '秒';
+                        }
+                    }
+                    if (settings.nodThreshold) {
+                        nodThreshold = settings.nodThreshold;
+                        const slider = document.getElementById('nodThresholdSlider');
+                        if (slider) {
+                            slider.value = nodThreshold * 1000;
+                            const display = document.getElementById('nodThresholdValue');
+                            if (nodThreshold <= 0.02) display.textContent = '浅い';
+                            else if (nodThreshold >= 0.04) display.textContent = '深い';
+                            else display.textContent = 'ふつう';
+                        }
+                    }
+                    if (settings.mouthThreshold) {
+                        mouthThreshold = settings.mouthThreshold;
+                        const slider = document.getElementById('mouthThresholdSlider');
+                        if (slider) {
+                            slider.value = mouthThreshold * 100;
+                            const display = document.getElementById('mouthThresholdValue');
+                            if (mouthThreshold <= 0.08) display.textContent = '少しで発動';
+                            else if (mouthThreshold >= 0.2) display.textContent = '大きく開ける';
+                            else display.textContent = 'ふつう';
+                        }
+                    }
+                    if (settings.browThreshold) {
+                        browThreshold = settings.browThreshold;
+                        const slider = document.getElementById('browThresholdSlider');
+                        if (slider) {
+                            slider.value = browThreshold * 100;
+                            const display = document.getElementById('browThresholdValue');
+                            if (browThreshold <= 1.05) display.textContent = '少しで発動';
+                            else if (browThreshold >= 1.25) display.textContent = '大きく上げる';
+                            else display.textContent = 'ふつう';
+                        }
+                    }
+                } catch (e) {
+                    console.error("Failed to load settings:", e);
+                }
+            }
+        }
+
+        function openSettings() {
+            previousGameStateForSettings = gameState;
+            gameState = 'SETTINGS';
+            startScreen.classList.add('hidden');
+            pauseScreen.classList.add('hidden');
+            settingsScreen.classList.remove('hidden');
+            if (gazeInputEnabled) startScan(); // 閉じるボタンをスキャン対象にする
+        }
+
+        function closeSettings() {
+            saveSettings();
+            settingsScreen.classList.add('hidden');
+            gameState = previousGameStateForSettings;
+            if (gameState === 'START') {
+                startScreen.classList.remove('hidden');
+            } else if (gameState === 'PAUSED') {
+                pauseScreen.classList.remove('hidden');
+            }
+            if (gazeInputEnabled) startScan();
+        }
+
+        const settingsBtnStart = document.getElementById('settingsButtonStart');
+        if (settingsBtnStart) settingsBtnStart.addEventListener('click', openSettings);
+        
+        const settingsBtnPause = document.getElementById('settingsButtonPause');
+        if (settingsBtnPause) settingsBtnPause.addEventListener('click', openSettings);
+        
+        const closeSettingsBtn = document.getElementById('closeSettingsButton');
+        if (closeSettingsBtn) closeSettingsBtn.addEventListener('click', closeSettings);
+
+        // スライダー操作時に全画面化やクリックイベントが伝播しないように
+        if (gazeSensitivitySlider) {
+            gazeSensitivitySlider.addEventListener('click', (e) => e.stopPropagation());
+            gazeSensitivitySlider.addEventListener('mousedown', (e) => e.stopPropagation());
+        }
+        if (scanSpeedSlider) {
+            scanSpeedSlider.addEventListener('click', (e) => e.stopPropagation());
+            scanSpeedSlider.addEventListener('mousedown', (e) => e.stopPropagation());
+        }
+        if (mouthThresholdSlider) {
+            mouthThresholdSlider.addEventListener('click', (e) => e.stopPropagation());
+            mouthThresholdSlider.addEventListener('mousedown', (e) => e.stopPropagation());
+        }
+        if (browThresholdSlider) {
+            browThresholdSlider.addEventListener('click', (e) => e.stopPropagation());
+            browThresholdSlider.addEventListener('mousedown', (e) => e.stopPropagation());
+        }
+        if (nodThresholdSlider) {
+            nodThresholdSlider.addEventListener('click', (e) => e.stopPropagation());
+            nodThresholdSlider.addEventListener('mousedown', (e) => e.stopPropagation());
+        }
+        if (settingsScreen) {
+            settingsScreen.addEventListener('click', (e) => e.stopPropagation());
+        }
+
+        // キーボード操作の追加（視線入力モード用）
+        document.addEventListener('keydown', (e) => {
+            if (gameState !== 'PLAYING' && !(gameState === 'START' && document.fullscreenElement)) return;
+            
+            if (e.code === 'Space' || e.key === ' ') {
+                e.preventDefault();
+                activateBubble();
+            } else if (e.code === 'Enter') {
+                e.preventDefault();
+                activateShield();
+            }
+        });
+
+        // 画像の読み込み
+        const penguinImage = new Image();
+        penguinImage.crossOrigin = "Anonymous"; 
+        penguinImage.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_vl7yqkvl7yqkvl7y-removebg-preview.png?' + new Date().getTime();
+
+        const penguinEatImage = new Image();
+        penguinEatImage.crossOrigin = "Anonymous"; 
+        penguinEatImage.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_x6pg80x6pg80x6pg-removebg-preview.png?' + new Date().getTime();
+
+        const penguinShieldImage = new Image();
+        penguinShieldImage.crossOrigin = "Anonymous"; 
+        penguinShieldImage.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_bz714bz714bz714b-removebg-preview.png?' + new Date().getTime();
+
+        const penguinDamageImage = new Image();
+        penguinDamageImage.crossOrigin = "Anonymous"; 
+        penguinDamageImage.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_e4ohf7e4ohf7e4oh-removebg-preview.png?' + new Date().getTime();
+
+        const urchinImage = new Image();
+        urchinImage.crossOrigin = "Anonymous"; 
+        urchinImage.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_8d4ja8d4ja8d4ja8-removebg-preview.png?' + new Date().getTime();
+
+        const coinImage = new Image();
+        coinImage.crossOrigin = "Anonymous"; 
+        coinImage.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/coin_1.png?' + new Date().getTime();
+
+        const goldenShrimpImage = new Image();
+        goldenShrimpImage.crossOrigin = "Anonymous";
+        goldenShrimpImage.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_omckpxomckpxomck-removebg-preview.png?' + new Date().getTime();
+
+        const fishImageUrls = [
+            'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_3dzt3e3dzt3e3dzt-removebg-preview.png',
+            'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_4c0kmv4c0kmv4c0k-removebg-preview.png',
+            'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_5rrhw95rrhw95rrh-removebg-preview.png',
+            'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_5rvyqv5rvyqv5rvy-removebg-preview.png',
+            'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_8ifnk18ifnk18ifn-removebg-preview.png',
+            'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_j7to97j7to97j7to-removebg-preview.png',
+            'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_jdl9bejdl9bejdl9-removebg-preview.png',
+            'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Gemini_Generated_Image_xqdap4xqdap4xqda-removebg-preview.png'
+        ];
+        const fishImages = fishImageUrls.map(url => {
+            const img = new Image();
+            img.crossOrigin = "Anonymous";
+            img.src = url + '?' + new Date().getTime();
+            return img;
+        });
+
+        // オーディオ設定
+        const pakuAudio = new Audio();
+        pakuAudio.crossOrigin = "Anonymous";
+        pakuAudio.preload = "auto";
+        pakuAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E9%A3%9F%E3%81%B9%E7%89%A9%E3%82%92%E3%83%91%E3%82%AF%E3%83%83.mp3';
+        pakuAudio.defaultVolume = 0.6;
+
+        const zakuAudio = new Audio();
+        zakuAudio.crossOrigin = "Anonymous";
+        zakuAudio.preload = "auto";
+        zakuAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E3%82%B0%E3%82%B5%E3%83%831.mp3';
+        zakuAudio.defaultVolume = 0.7;
+
+        const warningAudio = new Audio();
+        warningAudio.crossOrigin = "Anonymous";
+        warningAudio.preload = "auto";
+        warningAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E5%91%AA%E3%81%84%E3%81%AE%E6%97%8B%E5%BE%8B.mp3';
+        warningAudio.loop = true;
+        warningAudio.volume = 0.6;
+
+        const freezeAudio = new Audio();
+        freezeAudio.crossOrigin = "Anonymous";
+        freezeAudio.preload = "auto";
+        freezeAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E6%B0%B7%E9%AD%94%E6%B3%95.mp3';
+        freezeAudio.defaultVolume = 0.6;
+
+        const iceCubeAudio = new Audio();
+        iceCubeAudio.crossOrigin = "Anonymous";
+        iceCubeAudio.preload = "auto";
+        iceCubeAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/icemagic%20(1).mp3';
+        iceCubeAudio.defaultVolume = 0.7;
+
+        const goldenFishAudio = new Audio();
+        goldenFishAudio.crossOrigin = "Anonymous";
+        goldenFishAudio.preload = "auto";
+        goldenFishAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E3%81%B2%E3%82%89%E3%82%81%E3%81%8F2.mp3?' + new Date().getTime();
+        goldenFishAudio.defaultVolume = 0.6;
+
+        const coinAudio = new Audio();
+        coinAudio.crossOrigin = "Anonymous";
+        coinAudio.preload = "auto";
+        coinAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/coin_get_01_low.wav?' + new Date().getTime();
+        coinAudio.defaultVolume = 0.4;
+
+        const heartAudio = new Audio();
+        heartAudio.crossOrigin = "Anonymous";
+        heartAudio.preload = "auto";
+        heartAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E3%82%B9%E3%83%86%E3%83%BC%E3%82%BF%E3%82%B9%E6%B2%BB%E7%99%921.mp3?' + new Date().getTime();
+        heartAudio.defaultVolume = 0.6;
+
+        const bubbleAudio = new Audio();
+        bubbleAudio.crossOrigin = "Anonymous";
+        bubbleAudio.preload = "auto";
+        bubbleAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/038_se_kirakira18.mp3?' + new Date().getTime();
+        bubbleAudio.defaultVolume = 0.6;
+
+        const bounceAudio = new Audio();
+        bounceAudio.crossOrigin = "Anonymous";
+        bounceAudio.preload = "auto";
+        bounceAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Motion-Blow_Away02-4(Short-Delay).mp3?' + new Date().getTime();
+        bounceAudio.defaultVolume = 0.6;
+
+        const shieldRecoverAudio = new Audio();
+        shieldRecoverAudio.crossOrigin = "Anonymous";
+        shieldRecoverAudio.preload = "auto";
+        shieldRecoverAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E3%82%B3%E3%83%83%E3%83%97%E3%83%BB%E3%82%B0%E3%83%A9%E3%82%B9%E3%81%AB%E6%B0%B7%E3%82%92%E5%85%A5%E3%82%8C%E3%82%8B%E9%9F%B3.mp3';
+        shieldRecoverAudio.defaultVolume = 0.8;
+
+        const magnetRecoverAudio = new Audio();
+        magnetRecoverAudio.crossOrigin = "Anonymous";
+        magnetRecoverAudio.preload = "auto";
+        magnetRecoverAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E3%82%B7%E3%83%A3%E3%82%AD%E3%83%BC%E3%83%B31.mp3';
+        magnetRecoverAudio.defaultVolume = 0.8;
+
+        const countdownAudio = new Audio();
+        countdownAudio.crossOrigin = "Anonymous";
+        countdownAudio.preload = "auto";
+        countdownAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E3%82%AB%E3%82%A6%E3%83%B3%E3%83%88%E3%83%80%E3%82%A6%E3%83%B3%EF%BC%88%E3%83%94%E3%83%83%EF%BC%89.mp3?' + new Date().getTime();
+        countdownAudio.defaultVolume = 0.8;
+
+        const bgmAudio = new Audio();
+        bgmAudio.crossOrigin = "Anonymous";
+        bgmAudio.preload = "auto";
+        bgmAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/Trap_Trap_Blitzkrieg_2.mp3';
+        bgmAudio.loop = true;
+        bgmAudio.volume = 0.25; 
+
+        const titleBgmAudio = new Audio();
+        titleBgmAudio.crossOrigin = "Anonymous";
+        titleBgmAudio.preload = "auto";
+        titleBgmAudio.src = 'https://raw.githubusercontent.com/TsukasaGR0221/penguin/main/%E6%98%BC%E4%B8%8B%E3%81%8C%E3%82%8A%E3%81%AE%E3%81%8A%E3%82%84%E3%81%A4.mp3';
+        titleBgmAudio.loop = true;
+        titleBgmAudio.volume = 0.3;
+
+        // 全オーディオ要素のリスト（プリロード管理用）
+        const allAudioElements = [
+            pakuAudio, zakuAudio, warningAudio, freezeAudio, iceCubeAudio,
+            goldenFishAudio, coinAudio, heartAudio, bubbleAudio, bounceAudio,
+            shieldRecoverAudio, magnetRecoverAudio, countdownAudio, bgmAudio, titleBgmAudio
+        ];
+
+        // --- 強力なプリロード処理（GitHub等のWeb環境向け） ---
+        async function forcePreloadAllAudio() {
+            console.log("Starting aggressive audio preloading...");
+            const preloadPromises = allAudioElements.map(async (audio) => {
+                if (!audio.src) return;
+                try {
+                    // fetchを使ってファイルをバイナリとして読み込むことで、ブラウザのキャッシュに強制的に入れる
+                    const response = await fetch(audio.src);
+                    const blob = await response.blob();
+                    console.log(`Loaded: ${audio.src.split('/').pop()}`);
+                    // AudioオブジェクトにBlob URLをセットするか、そのままロードを完了させる
+                    audio.load();
+                } catch (e) {
+                    console.warn(`Preload failed for ${audio.src}:`, e);
+                }
+            });
+            await Promise.all(preloadPromises);
+            console.log("All audio preloaded and ready in cache.");
+        }
+
+        // ページ読み込み完了時に実行
+        window.addEventListener('load', forcePreloadAllAudio);
+
+        let audioCtx;
+        let audioInitialized = false;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            
+            if (audioInitialized) return;
+            audioInitialized = true;
+
+            // 初期化成功 → すべてのイベントリスナーを解除
+            removeAllAudioListeners();
+            // 自動再生リトライも停止
+            if (autoplayRetryId) { clearInterval(autoplayRetryId); autoplayRetryId = null; }
+
+            pakuAudio.play().then(() => { pakuAudio.pause(); pakuAudio.currentTime = 0; }).catch(() => {});
+            zakuAudio.play().then(() => { zakuAudio.pause(); zakuAudio.currentTime = 0; }).catch(() => {});
+            warningAudio.play().then(() => { warningAudio.pause(); warningAudio.currentTime = 0; }).catch(() => {});
+            freezeAudio.play().then(() => { freezeAudio.pause(); freezeAudio.currentTime = 0; }).catch(() => {});
+            iceCubeAudio.play().then(() => { iceCubeAudio.pause(); iceCubeAudio.currentTime = 0; }).catch(() => {});
+            goldenFishAudio.play().then(() => { goldenFishAudio.pause(); goldenFishAudio.currentTime = 0; }).catch(() => {});
+            coinAudio.play().then(() => { coinAudio.pause(); coinAudio.currentTime = 0; }).catch(() => {});
+            heartAudio.play().then(() => { heartAudio.pause(); heartAudio.currentTime = 0; }).catch(() => {});
+            bubbleAudio.play().then(() => { bubbleAudio.pause(); bubbleAudio.currentTime = 0; }).catch(() => {});
+            bounceAudio.play().then(() => { bounceAudio.pause(); bounceAudio.currentTime = 0; }).catch(() => {});
+            shieldRecoverAudio.play().then(() => { shieldRecoverAudio.pause(); shieldRecoverAudio.currentTime = 0; }).catch(() => {});
+            magnetRecoverAudio.play().then(() => { magnetRecoverAudio.pause(); magnetRecoverAudio.currentTime = 0; }).catch(() => {});
+            countdownAudio.play().then(() => { countdownAudio.pause(); countdownAudio.currentTime = 0; }).catch(() => {});
+            
+            if (gameState === 'START') {
+                titleBgmAudio.play().catch(() => {});
+            } else {
+                titleBgmAudio.play().then(() => { titleBgmAudio.pause(); titleBgmAudio.currentTime = 0; }).catch(() => {});
+            }
+        }
+
+        // === 自動再生 & 最小操作でのオーディオ初期化 ===
+        // マウスを動かす・スクロール・タッチなど最小限の操作でも即座にBGMを再生開始
+        function onFirstUserInteraction() {
+            if (!audioInitialized) initAudio();
+        }
+
+        // あらゆるユーザー操作イベントを登録（クリック不要）
+        const audioTriggerEvents = [
+            'click', 'mousedown', 'pointerdown', 'touchstart', 'keydown'
+        ];
+
+        audioTriggerEvents.forEach(eventName => {
+            document.addEventListener(eventName, onFirstUserInteraction, { once: true });
+        });
+
+        // リスナー解除用関数
+        function removeAllAudioListeners() {
+            audioTriggerEvents.forEach(eventName => {
+                document.removeEventListener(eventName, onFirstUserInteraction);
+            });
+        }
+
+        // ページ読み込み直後に自動再生を試みる（ブラウザが許可している場合はクリック不要で再生される）
+        let autoplayRetryId = null;
+        function tryAutoplay() {
+            if (audioInitialized) return;
+            // AudioContextの作成を試みる
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'running') {
+                    // ブラウザが自動再生を許可している → 初期化実行
+                    initAudio();
+                    return;
+                }
+                audioCtx.resume().then(() => {
+                    if (audioCtx.state === 'running' && !audioInitialized) {
+                        initAudio();
+                    }
+                }).catch(() => {});
+            } catch(e) {}
+            
+            // タイトルBGMの直接再生も試みる
+            if (!audioInitialized && gameState === 'START') {
+                titleBgmAudio.play().then(() => {
+                    // 自動再生に成功した → 全体の初期化も実行
+                    if (!audioInitialized) initAudio();
+                }).catch(() => {
+                    // 自動再生が拒否された → リスナーにフォールバック（すでに登録済み）
+                });
+            }
+        }
+
+        // ページ読み込み直後に自動再生を試みる
+        tryAutoplay();
+        
+        // リトライ間隔を短く（100ms）して、ブラウザが許可した瞬間に反応するようにする
+        let autoplayAttempts = 0;
+        autoplayRetryId = setInterval(() => {
+            if (audioInitialized || autoplayAttempts >= 100) { // 最大10秒試行
+                clearInterval(autoplayRetryId);
+                autoplayRetryId = null;
+                return;
+            }
+            autoplayAttempts++;
+            tryAutoplay();
+        }, 100);
+
+        function playSound(audioObj) {
+            if (!audioObj.src) return;
+            const sound = audioObj.cloneNode();
+            sound.volume = audioObj.defaultVolume !== undefined ? audioObj.defaultVolume : 0.8; 
+            sound.play().catch(e => {});
+        }
+        function playPakuSound() { playSound(pakuAudio); }
+        function playZakuSound() { playSound(zakuAudio); }
+        function playFreezeSound() { playSound(freezeAudio); }
+        function playBubbleSound() { playSound(bubbleAudio); }
+        function playHeartSound() { playSound(heartAudio); }
+        function playIceCubeSound() { playSound(iceCubeAudio); }
+        function playGoldenFishSound() { playSound(goldenFishAudio); }
+        function playCoinSound() { playSound(coinAudio); }
+        function playBounceSound() { playSound(bounceAudio); }
+        function playShieldRecoverSound() { playSound(shieldRecoverAudio); }
+        function playMagnetRecoverSound() { playSound(magnetRecoverAudio); }
+        function playCountdownSound() {
+            if (!countdownAudio.src) return;
+            countdownAudio.pause();
+            countdownAudio.currentTime = 0;
+            countdownAudio.volume = countdownAudio.defaultVolume !== undefined ? countdownAudio.defaultVolume : 0.8;
+            countdownAudio.play().catch(e => {});
+        }
+
+        if (highScoreDisplay) highScoreDisplay.textContent = `ハイスコア: ${highScore} ポイント`;
+        if (startHighScore) startHighScore.textContent = `ハイスコア: ${highScore} ポイント`;
+
+        const mouse = { x: 1920 / 2, y: 1080 - 160 };
+        let playerVx = 0;
+        let lastPlayerX = mouse.x;
+        // 視線入力用：プレイヤー位置の二重スムージング
+        let gazeSmoothedPlayerX = 1920 / 2;
+
+        let gravity = 0.04;
+        const FRICTION = 0.99;     
+
+        const difficulties = {
+            easy: 0.02,   
+            normal: 0.04, 
+            hard: 0.07    
+        };
+        let currentDifficulty = 'normal';
+
+        function setDifficulty(diff) {
+            currentDifficulty = diff;
+            gravity = difficulties[diff];
+            
+            document.querySelectorAll('.diff-btn').forEach(btn => {
+                if (btn.dataset.diff === diff) {
+                    btn.classList.add('bg-blue-500', 'text-white', 'border-blue-600', 'shadow-inner');
+                    btn.classList.remove('bg-white', 'text-blue-500', 'border-blue-200');
+                } else {
+                    btn.classList.remove('bg-blue-500', 'text-white', 'border-blue-600', 'shadow-inner');
+                    btn.classList.add('bg-white', 'text-blue-500', 'border-blue-200');
+                }
+            });
+        }
+
+        document.querySelectorAll('.diff-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                initAudio(); 
+                setDifficulty(e.target.dataset.diff);
+            });
+        });
+        setDifficulty('normal');
+
+        let objects = [];
+        let particles = []; 
+
+        const player = {
+            x: 0,
+            y: 0,
+            radius: 115,
+            color: '#333',
+            eatingTimer: 0, 
+            damageTimer: 0,
+            recoveryFlashTimer: 0,
+            recoveryFlashColor: '#FFFFFF',
+            lifeDisplayTimer: 0
+        };
+
+        const skills = {
+            bubble: {
+                active: false,
+                cooldown: 0,
+                maxCooldown: 120,
+                radius: 1500, 
+                animationPhase: 0
+            },
+            shield: {
+                active: false,
+                timer: 0,
+                maxTimer: 300,
+                cooldown: 0,
+                maxCooldown: 120
+            }
+        };
+
+        function resize() {
+            const wrapper = document.getElementById('aspectRatioWrapper');
+            const uiContainer = document.getElementById('ui-container');
+            if (!wrapper || !uiContainer) return;
+
+            // ブラウザの表示領域（ズームやモバイルを考慮）
+            const windowWidth = window.innerWidth || document.documentElement.clientWidth;
+            const windowHeight = window.innerHeight || document.documentElement.clientHeight;
+            
+            if (windowWidth <= 0 || windowHeight <= 0) return;
+
+            // ターゲットのアスペクト比 (16:9)
+            const targetRatio = 16 / 9;
+            const windowRatio = windowWidth / windowHeight;
+
+            let scale = 1;
+            if (windowRatio > targetRatio) {
+                // 画面が横に長すぎる場合：高さに合わせてスケール
+                scale = windowHeight / 1080;
+            } else {
+                // 画面が縦に長すぎる場合：幅に合わせてスケール
+                scale = windowWidth / 1920;
+            }
+
+            // Wrapperを画面中央に固定したままスケーリング
+            // translate(-50%, -50%) を維持することで常に中央に配置される
+            wrapper.style.transform = `translate(-50%, -50%) scale(${scale})`;
+            
+            // UIコンテナはWrapper内での相対位置なのでtransformはリセット
+            uiContainer.style.transform = `none`;
+        }
+        
+        window.addEventListener('resize', resize);
+        // ブラウザのズーム（拡大率）変更にも対応
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', resize);
+            window.visualViewport.addEventListener('scroll', resize);
+        }
+        
+        resize();
+        // 念のため読み込み完了後や少し遅れて実行
+        window.addEventListener('load', resize);
+        setTimeout(resize, 100);
+        setTimeout(resize, 500);
+
+        function updateMousePos(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = 1920 / rect.width;
+            mouse.x = (clientX - rect.left) * scaleX;
+        }
+
+        // マウス操作は不可（頭の動きのみ）
+        // window.addEventListener('mousemove', ...);
+        // window.addEventListener('touchmove', ...);
+        // canvas.addEventListener('mousedown', ...);
+
+        window.addEventListener('contextmenu', (e) => {
+            if (gameState === 'PLAYING' || gameState === 'START') e.preventDefault();
+        });
+
+        // btnBubble.addEventListener('click', activateBubble);
+        // btnShield.addEventListener('click', activateShield);
+        
+        // 画面のどこをクリックしても全画面表示にする（タイトル画面かつ非全画面時のみ）
+        window.addEventListener('click', (e) => {
+            if (gameState === 'START' && !document.fullscreenElement) {
+                // ボタン類をクリックした際も全画面化を並行して行いたいので、
+                // 特定の要素を除外せず、非全画面なら常にリクエストを送る
+                document.documentElement.requestFullscreen().catch(e => {
+                    // エラーはコンソールに出力するのみ（ブラウザ制限などで拒否された場合など）
+                    console.warn("全画面リクエストが拒否されました:", e);
+                });
+            }
+        });
+
+        function activateBubble() {
+            if (skills.bubble.cooldown > 0) return;
+            if (gameState === 'START' && !document.fullscreenElement) return;
+            if (gameState !== 'PLAYING' && gameState !== 'START') return;
+            
+            playBubbleSound();
+            skills.bubble.cooldown = skills.bubble.maxCooldown;
+            skills.bubble.active = true;
+            skills.bubble.animationPhase = 0;
+            
+            particles.push({
+                type: 'ring',
+                x: player.x,
+                y: player.y,
+                vx: 0, vy: 0,
+                life: 1.0,
+                color: 'rgba(255, 215, 0, 0.8)',
+                size: player.radius,
+                expandSpeed: 15
+            });
+
+            for (let i = 0; i < 30; i++) {
+                 particles.push({
+                     type: 'bubble', 
+                     x: player.x + (Math.random() - 0.5) * skills.bubble.radius * 1.5,
+                     y: player.y + (Math.random() - 0.5) * skills.bubble.radius * 1.5,
+                     vx: (Math.random() - 0.5) * 5,
+                     vy: (Math.random() - 0.5) * 5,
+                     life: 1.0,
+                     color: 'rgba(255, 235, 59, 0.6)',
+                     size: Math.random() * 15 + 5,
+                     sucked: true 
+                 });
+            }
+
+            for (let i = objects.length - 1; i >= 0; i--) {
+                let obj = objects[i];
+                if (obj.sucked || obj.bounced) continue; 
+                
+                if (obj.type === 'coin') {
+                    if (obj.y > -500 && obj.y < canvas.height) {
+                        obj.sucked = true; 
+                        obj.originalRadius = obj.radius; 
+                    }
+                }
+            }
+            updateSkillUI();
+        }
+
+        function activateShield() {
+            if (skills.shield.cooldown > 0 || skills.shield.active) return;
+            if (gameState === 'START' && !document.fullscreenElement) return;
+            if (gameState !== 'PLAYING' && gameState !== 'START') return;
+            playFreezeSound();
+            skills.shield.active = true;
+            skills.shield.timer = skills.shield.maxTimer;
+            updateSkillUI();
+        }
+
+        function updateSkillUI() {
+            const bubblePct = Math.max(0, 100 - (skills.bubble.cooldown / skills.bubble.maxCooldown * 100));
+            document.getElementById('bubbleCooldown').style.width = `${bubblePct}%`;
+            document.getElementById('bubbleCooldown').style.backgroundColor = bubblePct === 100 ? '#facc15' : '#9ca3af';
+
+            const shieldPct = Math.max(0, 100 - (skills.shield.cooldown / skills.shield.maxCooldown * 100));
+            document.getElementById('shieldCooldown').style.width = `${shieldPct}%`;
+            document.getElementById('shieldCooldown').style.backgroundColor = shieldPct === 100 ? '#22d3ee' : '#9ca3af';
+        }
+
+        let lastSpawnX = -1000;
+
+        function createObject(isStart = false, forceType = null) {
+            let type = '';
+            let color = '';
+
+            if (forceType) {
+                type = forceType;
+                if (type === 'urchin') color = '#212121';
+                else if (type === 'fish') {
+                    const fishColors = ['#FFAB91', '#FFCC80', '#F48FB1', '#AED581', '#FF7043'];
+                    color = fishColors[Math.floor(Math.random() * fishColors.length)];
+                }
+                // ★追加：強制指定時のアイテムカラー設定
+                else if (type === 'ice_cube') color = '#B3E5FC';
+                else if (type === 'golden_fish') color = '#FFD700';
+                else if (type === 'heart') color = '#F48FB1';
+            } else {
+                const isUrchinFever = (timeLeft <= 40 && timeLeft > 35) || (timeLeft <= 20 && timeLeft > 15);
+                let urchinRate = isUrchinFever ? 0.6 : 0.1;
+                const isUrchin = Math.random() < urchinRate;
+                type = isUrchin ? 'urchin' : 'fish';
+                if(isUrchin) color = '#212121';
+                else {
+                    const fishColors = ['#FFAB91', '#FFCC80', '#F48FB1', '#AED581', '#FF7043'];
+                    color = fishColors[Math.floor(Math.random() * fishColors.length)];
+                }
+            }
+            
+            let radius = type === 'urchin' ? 45 : 52; 
+            if (type === 'golden_fish') radius = 45; // エビの当たり判定とサイズをウニと同じサイズまで縮小
+            const margin = radius + 50;
+            let x;
+            let attempts = 0;
+            do {
+                x = margin + Math.random() * (canvas.width - margin * 2);
+                attempts++;
+            } while (Math.abs(x - lastSpawnX) < radius * 4 && attempts < 10);
+            lastSpawnX = x;
+
+            let y = isStart ? -radius * 2 - Math.random() * 400 : -radius * 2 - Math.random() * 800;
+            let vy = isStart ? 2 + Math.random() * 3 : 1 + Math.random() * 2;
+
+            let vx = (Math.random() - 0.5) * 1;
+            if (type === 'urchin') {
+                // ウニは横移動の初速をつける
+                vx = (Math.random() > 0.5 ? 1 : -1) * (2 + Math.random() * 2);
+                // 落下スピードをほんの少しだけ速くする（1.2 -> 1.05に緩和）
+                vy *= 1.05;
+            }
+
+            return {
+                type: type, x: x, y: y,
+                vx: vx, vy: vy,
+                radius: radius, color: color,
+                rotation: 0, oscillation: Math.random() * Math.PI * 2,
+                sucked: false,
+                fishImageIndex: type === 'fish' ? Math.floor(Math.random() * fishImages.length) : null
+            };
+        }
+
+        function createParticles(x, y, color) {
+            for (let i = 0; i < 15; i++) {
+                particles.push({
+                    type: 'star', x: x, y: y,
+                    vx: (Math.random() - 0.5) * 15, vy: (Math.random() - 0.5) * 15 - 2, 
+                    life: 1.0, color: Math.random() > 0.3 ? color : '#FFF', 
+                    size: Math.random() * 8 + 4,
+                    rotation: Math.random() * Math.PI * 2,
+                    rotSpeed: (Math.random() - 0.5) * 0.3
+                });
+            }
+            particles.push({
+                type: 'ring', x: x, y: y, vx: 0, vy: 0,
+                life: 0.8, color: 'rgba(255, 255, 255, 0.8)',
+                size: 20, expandSpeed: 6 
+            });
+             particles.push({
+                type: 'ring', x: x, y: y, vx: 0, vy: 0,
+                life: 0.6, color: color,
+                size: 10, expandSpeed: 4
+            });
+        }
+
+        function checkCollisionCircle(c1, c2) {
+            // ★ペンギン（player）の当たり判定をさらにほんの少し小さく調整する（0.52倍）
+            const r1 = c1 === player ? c1.radius * 0.52 : c1.radius;
+            const r2 = c2 === player ? c2.radius * 0.52 : c2.radius;
+            const dist = Math.sqrt(Math.pow(c1.x - c2.x, 2) + Math.pow(c1.y - c2.y, 2));
+            return dist < r1 + r2;
+        }
+
+        function bounceUrchin(obj, player) {
+            obj.sucked = false;
+            if (obj.originalRadius) obj.radius = obj.originalRadius;
+
+            let nx = 0; let ny = 0;
+            let dx = obj.x - player.x;
+            let dy = obj.y - player.y;
+            if (dx === 0 && dy === 0) dy = -1;
+
+            if (Math.abs(dy) < player.radius * 0.6) {
+                if (playerVx < -5) nx = -1; 
+                else if (playerVx > 5) nx = 1;  
+                else nx = dx < 0 ? -1 : 1;
+                ny = 0; 
+            } else {
+                nx = dx / (player.radius * 0.8); 
+                ny = -1.5; 
+                let dist = Math.sqrt(nx * nx + ny * ny);
+                nx /= dist; ny /= dist;
+            }
+            
+            let pushDist = Math.sqrt(dx * dx + dy * dy);
+            obj.x = player.x + (dx / pushDist) * (player.radius + obj.radius + 5);
+            obj.y = player.y + (dy / pushDist) * (player.radius + obj.radius + 5);
+
+            const bounceSpeed = 25;
+            obj.vx = nx * bounceSpeed;
+            obj.vy = ny * bounceSpeed;
+
+            obj.bounced = true; 
+            createParticles(obj.x, obj.y, '#B3E5FC');
+            score += 100; 
+            scoreDisplay.textContent = `スコア: ${score} ポイント`; 
+            playBounceSound();
+        }
+
+        function loseLife() {
+            lives--;
+            updateLifeDisplay();
+            player.lifeDisplayTimer = 180; // ★ 3秒間(60fps * 3)表示するためのタイマー
+            effectOverlay.classList.add("damage-effect");
+            setTimeout(() => effectOverlay.classList.remove("damage-effect"), 300);
+            if (lives <= 0) { endGame('LIFE_ZERO'); return true; }
+            return false; 
+        }
+
+        function eatFish(isGolden = false) {
+            if (isGolden) { 
+                score += 1000; playGoldenFishSound(); 
+            } else { 
+                score += 100; playPakuSound(); 
+            }
+            scoreDisplay.textContent = `スコア: ${score} ポイント`; 
+            player.radius = Math.min(145, player.radius + 0.5);
+            player.eatingTimer = 20; 
+        }
+
+        function applyItemEffect(type) {
+            if (type === 'heart') {
+                lives++;
+                updateLifeDisplay();
+                player.eatingTimer = 20; 
+            } else if (type === 'ice_cube') {
+                const effectRadius = 700; 
+                particles.push({
+                    type: 'ice_area', x: player.x, y: player.y,
+                    currentRadius: 50, maxRadius: effectRadius, 
+                    life: 1.0, vx: 0, vy: 0
+                });
+
+                for (let i = 0; i < objects.length; i++) {
+                    let obj = objects[i];
+                    if (!obj.sucked && (obj.type === 'fish' || obj.type === 'golden_fish' || obj.type === 'urchin')) {
+                        const dist = Math.sqrt(Math.pow(obj.x - player.x, 2) + Math.pow(obj.y - player.y, 2));
+                        if (dist < effectRadius) { 
+                            obj.originalType = obj.type;
+                            obj.type = 'frozen_object';
+                            obj.freezeTimer = 15 + Math.random() * 10; 
+                            createParticles(obj.x, obj.y, '#B3E5FC'); 
+                        }
+                    }
+                }
+                player.eatingTimer = 20; 
+            }
+            scoreDisplay.textContent = `スコア: ${score} ポイント`; 
+        }
+
+        function updateLifeDisplay() {
+            let hearts = '';
+            for(let i=0; i<lives; i++) hearts += '❤️';
+            if (lives <= 0) hearts = '💔';
+            if (lifeDisplay) lifeDisplay.textContent = `ライフ：${hearts}`;
+        }
+
+        function initGame() {
+            score = 0; lives = 3; timeLeft = 60; player.radius = 115; 
+            player.x = canvas.width / 2;
+            player.y = canvas.height / 2;
+            player.damageTimer = 0;
+            player.eatingTimer = 0;
+            player.recoveryFlashTimer = 0; // ★追加：発光状態をリセット
+            player.lifeDisplayTimer = 0; // リトライ時にライフ表示タイマーをリセット
+            skills.bubble.cooldown = 0; skills.bubble.active = false; skills.bubble.wasReady = true; // ★変更：リトライ直後の演出を防ぐ
+            skills.shield.cooldown = 0; skills.shield.active = false; skills.shield.wasReady = true; // ★変更：リトライ直後の演出を防ぐ
+            scoreDisplay.textContent = `スコア: ${score} ポイント`;
+            timeDisplay.textContent = timeLeft;
+            updateTimerStyle(timeLeft); 
+            updateLifeDisplay(); updateSkillUI();
+            warningText.classList.add('hidden'); 
+            if (timeAlertText) timeAlertText.classList.add('hidden');
+            if (countdownText) countdownText.classList.add('hidden');
+            newRecordText.classList.add('hidden');
+            objects = []; particles = [];
+            bgmAudio.playbackRate = 1.0;
+            if (effectOverlay) effectOverlay.classList.remove("time-warning-effect");
+            updateTimerStyle(60);
+            
+            objects.push(createObject(true, 'urchin'));
+            objects.push(createObject(true, 'fish'));
+            for (let i = 0; i < 3; i++) objects.push(createObject(true)); 
+
+            isWarningActive = false;
+            warningAudio.pause(); warningAudio.currentTime = 0;
+            mouse.x = canvas.width / 2; mouse.y = canvas.height - 160;
+            // 視線入力の速度制御用位置もリセット
+            if (gazeTracker) gazeTracker.gazeTargetX = canvas.width / 2;
+            gazeSmoothedPlayerX = canvas.width / 2;
+        }
+
+        function updateTimerStyle(t) {
+            if (!timeDisplay) return;
+            if (t <= 10) {
+                timeDisplay.style.color = '#EF4444';
+                timeDisplay.style.textShadow = '0 0 20px rgba(239,68,68,0.8)';
+                timeDisplay.style.borderColor = 'rgba(239,68,68,0.6)';
+                if (!timeDisplay.classList.contains('timer-pulse')) timeDisplay.classList.add('timer-pulse');
+            } else if (t <= 20) {
+                timeDisplay.style.color = '#F59E0B';
+                timeDisplay.style.textShadow = '0 0 12px rgba(245,158,11,0.5)';
+                timeDisplay.style.borderColor = 'rgba(245,158,11,0.5)';
+                timeDisplay.classList.remove('timer-pulse');
+            } else {
+                timeDisplay.style.color = '';
+                timeDisplay.style.textShadow = '';
+                timeDisplay.style.borderColor = '';
+                timeDisplay.classList.remove('timer-pulse');
+            }
+        }
+
+        function renderStartScreen() {
+            if (gameState !== 'STARTING') return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            // 視線入力モードの場合、mouse.xを視線座標で更新（二重スムージング付き）
+            if (gazeInputEnabled && gazeTracker && gazeTracker.faceDetected) {
+                mouse.x = gazeTracker.getScreenX();
+                gazeSmoothedPlayerX += (mouse.x - gazeSmoothedPlayerX) * 1.0;
+                player.x = gazeSmoothedPlayerX;
+            } else {
+                player.x = mouse.x;
+                gazeSmoothedPlayerX = mouse.x; // マウス操作時は即時同期
+            }
+            player.y = mouse.y;
+            
+            for (let i = 0; i < objects.length; i++) {
+                let obj = objects[i];
+                if (obj.type === 'fish') drawFish(obj);
+                else if (obj.type === 'golden_fish') drawGoldenShrimp(obj);
+                else if (obj.type === 'frozen_object') drawFrozenObject(obj);
+                else if (obj.type === 'coin') drawCoin(obj);
+                else if (obj.type === 'urchin') drawUrchin(obj);
+                else if (obj.type === 'heart') drawHeart(obj);
+                else if (obj.type === 'ice_cube') drawIceCube(obj);
+            }
+            drawPenguin(player.x, player.y, player.radius);
+            startingAnimationId = requestAnimationFrame(renderStartScreen);
+        }
+
+        function startGame() {
+            if (typeof stopScan === 'function') stopScan();
+            initGame();
+            gameState = 'STARTING';
+            startScreen.classList.add('hidden');
+            if (titleContainer) titleContainer.classList.add('hidden');
+            if (fullscreenHint) fullscreenHint.classList.add('hidden');
+            if (timeContainer) timeContainer.style.opacity = "1";
+            if (sideUI) sideUI.classList.remove('hidden');
+            if (uiLayer) uiLayer.classList.remove('hidden');
+            gameOverScreen.classList.add('hidden');
+            pauseScreen.classList.add('hidden');
+
+            // ゲーム中は感度パネルとカメラON表示を隠す
+            // ゲーム中は感度パネルとカメラON表示を隠す
+            if (gazeStatus) gazeStatus.classList.add('hidden');
+            
+            titleBgmAudio.pause();
+            titleBgmAudio.currentTime = 0;
+
+            // カウントダウン開始前にペンギンと初期オブジェクトを描画
+            if (startingAnimationId) cancelAnimationFrame(startingAnimationId);
+            renderStartScreen();
+
+            // 3秒カウントダウン
+            let startCount = 3;
+            if (countdownText) {
+                countdownText.textContent = startCount;
+                countdownText.classList.remove('hidden');
+                countdownText.classList.remove('animate-countdown');
+                void countdownText.offsetWidth;
+                countdownText.classList.add('animate-countdown');
+            }
+            playCountdownSound();
+
+            let startCountdownInterval = setInterval(() => {
+                startCount--;
+                if (startCount > 0) {
+                    if (countdownText) {
+                        countdownText.textContent = startCount;
+                        countdownText.classList.remove('animate-countdown');
+                        void countdownText.offsetWidth;
+                        countdownText.classList.add('animate-countdown');
+                    }
+                } else {
+                    clearInterval(startCountdownInterval);
+                    if (countdownText) {
+                        countdownText.textContent = 'START!';
+                        countdownText.classList.remove('animate-countdown');
+                        void countdownText.offsetWidth;
+                        countdownText.classList.add('animate-countdown');
+                    }
+                    setTimeout(() => {
+                        if (countdownText) countdownText.classList.add('hidden');
+                    }, 1000);
+
+                    // カウントダウン終了 → ゲーム本編開始
+                    if (startingAnimationId) cancelAnimationFrame(startingAnimationId);
+                    gameState = 'PLAYING';
+
+                    bgmAudio.currentTime = 0;
+                    bgmAudio.play().catch(e => {});
+            
+                    if (timerInterval) clearInterval(timerInterval);
+                    timerInterval = setInterval(() => {
+                        if (gameState === 'PLAYING') {
+                            timeLeft--;
+                            timeDisplay.textContent = timeLeft;
+                            updateTimerStyle(timeLeft); 
+                    
+                            if (timeLeft === 20) {
+                                bgmAudio.playbackRate = 1.3;
+                            }
+                            if (timeLeft === 10) {
+                                bgmAudio.playbackRate = 2.0;
+                                if (timeAlertText) {
+                                    timeAlertText.classList.remove("hidden");
+                                    setTimeout(() => {
+                                        if (timeAlertText) timeAlertText.classList.add("hidden");
+                                        if (effectOverlay && gameState === 'PLAYING') {
+                                            effectOverlay.classList.add("time-warning-effect");
+                                        }
+                                    }, 1500);
+                                } else {
+                                    if (effectOverlay) effectOverlay.classList.add("time-warning-effect");
+                                }
+                            }
+
+                            if (timeLeft <= 3 && timeLeft > 0) {
+                                if (timeLeft === 3) playCountdownSound();
+                                if (countdownText) {
+                                    countdownText.textContent = timeLeft;
+                                    countdownText.classList.remove("hidden");
+                                    countdownText.classList.remove("animate-countdown");
+                                    void countdownText.offsetWidth;
+                                    countdownText.classList.add("animate-countdown");
+                                }
+                            } else if (timeLeft <= 0) {
+                                if (countdownText) {
+                                    countdownText.textContent = 'FINISH!';
+                                    countdownText.classList.remove("hidden");
+                                    countdownText.classList.remove("animate-countdown");
+                                    void countdownText.offsetWidth;
+                                    countdownText.classList.add("animate-countdown");
+                                    setTimeout(() => {
+                                        if (countdownText) countdownText.classList.add("hidden");
+                                    }, 1000);
+                                }
+                            }
+                    
+                            let spawnCount = 1; 
+                            if (timeLeft < 45 && Math.random() < 0.5) spawnCount = 2; 
+                            if (timeLeft < 30) spawnCount = 2; 
+                            if (timeLeft < 15) spawnCount = 3; 
+
+                            const isUrchinFever = (timeLeft <= 40 && timeLeft > 35) || (timeLeft <= 20 && timeLeft > 15);
+                            if (isUrchinFever && timeLeft > 0) {
+                                warningText.classList.remove('hidden');
+                                spawnCount += 2; 
+                                if (!isWarningActive) {
+                                    isWarningActive = true;
+                                    if (warningAudio.src) {
+                                        warningAudio.currentTime = 0;
+                                        warningAudio.play().catch(e => {});
+                                    }
+                                    // ★ウニ警報発生時に氷のキューブとハートを1個ずつ、さらにエビを1匹出現させる
+                                    if (isSkillEnabled) {
+                                        objects.push(createObject(false, 'ice_cube'));
+                                    }
+                                    objects.push(createObject(false, 'heart'));
+                                    objects.push(createObject(false, 'golden_fish'));
+                                    objects.push(createObject(false, 'golden_fish'));
+                                }
+                            } else {
+                                warningText.classList.add('hidden');
+                                if (isWarningActive) { isWarningActive = false; warningAudio.pause(); }
+                            }
+
+                            if (timeLeft > 0) {
+                                for (let i = 0; i < spawnCount; i++) objects.push(createObject(false));
+                        
+                                let urchinCount = 0; let fishCount = 0;
+                                for (let obj of objects) {
+                                    if (obj.y < canvas.height && obj.y > -1000) {
+                                        if (obj.type === 'urchin') urchinCount++;
+                                        if (obj.type === 'fish' || obj.type === 'golden_fish') fishCount++;
+                                    }
+                                }
+                                if (urchinCount === 0 && Math.random() < 0.5) objects.push(createObject(false, 'urchin'));
+                                while (fishCount < 2) { objects.push(createObject(false, 'fish')); fishCount++; }
+                            }
+
+                            while (objects.length < 4) objects.push(createObject(false));
+                            if (timeLeft <= 0) {
+                                // FINISH!表示を見せてからゲームオーバーへ
+                                setTimeout(() => endGame('TIMEUP'), 800);
+                                return;
+                            }
+                        }
+                    }, 1000);
+                    loop();
+                }
+            }, 1000);
+        }
+
+        function togglePause() {
+            if (gameState === 'PLAYING') {
+                gameState = 'PAUSED';
+                pauseScreen.classList.remove('hidden');
+                if (isWarningActive) warningAudio.pause(); 
+                bgmAudio.pause();
+                if (gazeInputEnabled && typeof startScan === 'function') startScan();
+            } else if (gameState === 'PAUSED') {
+                gameState = 'PLAYING';
+                pauseScreen.classList.add('hidden');
+                if (isWarningActive && warningAudio.src) warningAudio.play().catch(e => {}); 
+                bgmAudio.play().catch(e => {});
+                if (typeof stopScan === 'function') stopScan();
+                loop(); 
+            }
+        }
+
+        function toTitle() {
+            gameState = 'START';
+            pauseScreen.classList.add('hidden'); gameOverScreen.classList.add('hidden');
+            if (typeof skillSelectScreen !== 'undefined') skillSelectScreen.classList.add('hidden');
+            if (typeof howToPlayScreen !== 'undefined') howToPlayScreen.classList.add('hidden');
+            startScreen.classList.remove('hidden'); 
+
+            if (gazeInputEnabled) {
+                if (gazeStatus) gazeStatus.classList.remove('hidden');
+            }
+            if (titleContainer) titleContainer.classList.remove('hidden');
+            if (fullscreenHint) fullscreenHint.classList.remove('hidden');
+            if (timeContainer) timeContainer.style.opacity = "0";
+            if (sideUI) sideUI.classList.add('hidden');
+            if (uiLayer) uiLayer.classList.remove('hidden'); 
+            warningText.classList.add('hidden'); 
+            if (timeAlertText) timeAlertText.classList.add('hidden');
+            if (countdownText) countdownText.classList.add('hidden');
+            clearInterval(timerInterval);
+            warningAudio.pause(); isWarningActive = false;
+            bgmAudio.pause(); bgmAudio.currentTime = 0;
+            bgmAudio.playbackRate = 1.0;
+            if (effectOverlay) effectOverlay.classList.remove("time-warning-effect");
+            titleBgmAudio.currentTime = 0;
+            titleBgmAudio.play().catch(e => {});
+            
+            if (gazeInputEnabled && typeof startScan === 'function') startScan();
+            
+            // ゲーム情報のフルリセット
+            objects = [];
+            particles = [];
+            player.radius = 115;
+            skills.bubble.active = false;
+            skills.bubble.cooldown = 0;
+            skills.shield.active = false;
+            skills.shield.timer = 0;
+            skills.shield.cooldown = 0;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            loop(); // ゲームループを再開してペンギンを描画する
+        }
+
+        function endGame(reason) {
+            gameState = 'GAMEOVER';
+            clearInterval(timerInterval);
+            
+            let isNewRecord = false;
+            if (score > highScore && score > 0) {
+                highScore = score;
+                localStorage.setItem('penguinHighScore', highScore);
+                isNewRecord = true;
+            }
+            
+            highScoreDisplay.textContent = `ハイスコア: ${highScore} ポイント`;
+            startHighScore.textContent = `ハイスコア: ${highScore} ポイント`;
+
+            if (reason === 'LIFE_ZERO') { 
+                resultTitle.textContent = 'ざんねん...';
+                resultReason.textContent = 'ライフがなくなっちゃった';
+            } else {
+                resultTitle.textContent = 'ごちそうさま！';
+                resultReason.textContent = 'じかんぎれ！';
+            }
+            
+            finalScoreDisplay.textContent = `${score} ポイント`;
+            if (isNewRecord) {
+                newRecordText.classList.remove('hidden');
+            } else {
+                newRecordText.classList.add('hidden');
+            }
+
+            gameOverScreen.classList.remove('hidden');
+            pauseButton.classList.add('hidden'); 
+            
+            if (gazeInputEnabled) {
+                if (gazeStatus) gazeStatus.classList.remove('hidden');
+            }
+            warningText.classList.add('hidden'); 
+            if (timeAlertText) timeAlertText.classList.add('hidden');
+            if (countdownText) countdownText.classList.add('hidden');
+            warningAudio.pause(); isWarningActive = false;
+            bgmAudio.pause();
+            bgmAudio.playbackRate = 1.0;
+            if (effectOverlay) effectOverlay.classList.remove("time-warning-effect");
+            if (titleContainer) titleContainer.classList.remove('hidden');
+            if (timeContainer) timeContainer.style.opacity = "0";
+            if (sideUI) sideUI.classList.add('hidden');
+            titleBgmAudio.currentTime = 0;
+            if (titleContainer) titleContainer.classList.remove('hidden');
+            titleBgmAudio.play().catch(e => {});
+        }
+        
+        function showSkillSelectScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().then(() => {
+                    initAudio(); transitionToSkillSelect();
+                }).catch(err => {
+                    initAudio(); transitionToSkillSelect();
+                });
+            } else {
+                initAudio(); transitionToSkillSelect();
+            }
+        }
+
+        function transitionToSkillSelect() {
+            gameState = 'SKILL_SELECT';
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            skillSelectScreen.classList.remove('hidden');
+            if (gazeInputEnabled && typeof startScan === 'function') startScan();
+        }
+
+        function confirmSkillAndStart(skillEnabled) {
+            isSkillEnabled = skillEnabled;
+            skillSelectScreen.classList.add('hidden');
+            
+            if (isSkillEnabled) {
+                btnBubble.style.display = '';
+                btnShield.style.display = '';
+                skillInstruction.classList.remove('hidden');
+                iceCubeInstruction.classList.remove('hidden');
+            } else {
+                btnBubble.style.display = 'none';
+                btnShield.style.display = 'none';
+                skillInstruction.classList.add('hidden');
+                iceCubeInstruction.classList.add('hidden');
+            }
+
+            transitionToHowToPlay();
+        }
+
+        function transitionToHowToPlay() {
+            gameState = 'HOW_TO_PLAY';
+            howToPlayScreen.classList.remove('hidden');
+            if (gazeInputEnabled && typeof startScan === 'function') startScan();
+        }
+
+        function startFinalGame() {
+            howToPlayScreen.classList.add('hidden');
+            pauseButton.classList.remove('hidden'); 
+            startGame();
+        }
+
+        function backToSkillSelect() {
+            howToPlayScreen.classList.add('hidden');
+            transitionToSkillSelect();
+        }
+
+        function tryResumeGame() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().then(() => {
+                    togglePause();
+                }).catch(err => {
+                    alert('全画面表示を許可しないとゲームを再開できません。');
+                });
+            } else {
+                togglePause();
+            }
+        }
+
+        startButton.addEventListener('click', showSkillSelectScreen);
+        restartButton.addEventListener('click', showSkillSelectScreen);
+        retryButton.addEventListener('click', showSkillSelectScreen);
+        skillOnButton.addEventListener('click', () => confirmSkillAndStart(true));
+        skillOffButton.addEventListener('click', () => confirmSkillAndStart(false));
+        backToTitleFromSkillButton.addEventListener('click', toTitle);
+        startGameFinalButton.addEventListener('click', startFinalGame);
+        backToSkillSelectButton.addEventListener('click', backToSkillSelect);
+        pauseButton.addEventListener('click', togglePause);
+        resumeButton.addEventListener('click', tryResumeGame);
+        titleButton.addEventListener('click', toTitle);
+        quitButton.addEventListener('click', () => {
+            if (document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
+            toTitle();
+        });
+        resultTitleButton.addEventListener('click', toTitle);
+        resultQuitButton.addEventListener('click', () => {
+            if (document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
+            toTitle();
+        });
+
+        startFullscreenButton.addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen();
+            }
+        });
+
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement && gameState === 'PLAYING') {
+                togglePause();
+                // 少し遅延を入れて、一時停止画面がレンダリングされてからアラートを出す
+                setTimeout(() => {
+                    alert('全画面表示が解除されました。\nゲームを続けるには「つづける」ボタンを押して全画面に戻ってください。');
+                }, 100);
+            }
+            if (document.fullscreenElement) {
+                startFullscreenButton.textContent = '全画面表示を解除する';
+            } else {
+                startFullscreenButton.textContent = '全画面表示にする';
+            }
+        });
+
+        function drawPenguin(x, y, radius) {
+            const isShieldActive = typeof skills !== 'undefined' && skills.shield && skills.shield.active;
+            let currentImage = penguinImage;
+            if (player.damageTimer > 0 && penguinDamageImage.complete && penguinDamageImage.naturalWidth > 0) currentImage = penguinDamageImage;
+            else if (isShieldActive && penguinShieldImage.complete && penguinShieldImage.naturalWidth > 0) currentImage = penguinShieldImage;
+            else if (player.eatingTimer > 0 && penguinEatImage.complete && penguinEatImage.naturalWidth > 0) currentImage = penguinEatImage;
+            
+            let imgSize = Math.floor(radius * 2.2);
+            // 氷の盾のスキル発動中はペンギンをほんの少し小さく描画する
+            if (isShieldActive) imgSize = Math.floor(imgSize * 0.93);
+
+            ctx.save();
+            
+            // ★スキル回復時の演出：白とシアン（またはイエロー）を美しく混ぜて発光
+            if (player.recoveryFlashTimer > 0) {
+                const ratio = player.recoveryFlashTimer / 20;
+                offscreenCanvas.width = imgSize;
+                offscreenCanvas.height = imgSize;
+
+                // --- レイヤー1: 強力な白いコアの作成 ---
+                osCtx.clearRect(0, 0, imgSize, imgSize);
+                osCtx.drawImage(currentImage, 0, 0, imgSize, imgSize);
+                osCtx.globalCompositeOperation = 'source-in';
+                osCtx.fillStyle = '#FFFFFF';
+                osCtx.fillRect(0, 0, imgSize, imgSize);
+
+                // メインキャンバスに描画（白グロー）
+                ctx.shadowBlur = 100 * ratio; 
+                ctx.shadowColor = '#FFFFFF';
+                ctx.filter = `brightness(${2.0 + ratio * 3.0})`;
+                ctx.globalAlpha = ratio;
+                ctx.drawImage(offscreenCanvas, x - imgSize / 2, y - imgSize / 2);
+
+                // --- レイヤー2: パネル色（シアン/イエロー）のオーラを重ねる ---
+                osCtx.clearRect(0, 0, imgSize, imgSize);
+                osCtx.globalCompositeOperation = 'source-over'; 
+                osCtx.drawImage(currentImage, 0, 0, imgSize, imgSize);
+                osCtx.globalCompositeOperation = 'source-in';
+                osCtx.fillStyle = player.recoveryFlashColor;
+                osCtx.fillRect(0, 0, imgSize, imgSize);
+
+                // 加算合成 (lighter) で色を混ぜる
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.shadowBlur = 40 * ratio;
+                ctx.shadowColor = player.recoveryFlashColor;
+                ctx.globalAlpha = ratio * 0.8;
+                ctx.filter = `brightness(1.5)`;
+                ctx.drawImage(offscreenCanvas, x - imgSize / 2, y - imgSize / 2);
+                
+                player.recoveryFlashTimer--;
+            } else {
+                // 通常時の描画
+                ctx.shadowBlur = 10; 
+                ctx.shadowColor = "rgba(0,0,0,0.2)";
+                
+                if (isShieldActive && skills.shield.timer < 90) {
+                    ctx.globalAlpha = 0.2 + Math.abs(Math.sin(skills.shield.timer * 0.15)) * 0.5;
+                }
+                
+                ctx.drawImage(currentImage, x - imgSize / 2, y - imgSize / 2, imgSize, imgSize);
+            }
+            
+            ctx.restore();
+            ctx.globalAlpha = 1.0;
+        }
+
+        function drawFish(obj) {
+            ctx.save(); ctx.translate(obj.x, obj.y); ctx.rotate(Math.sin(obj.oscillation) * 0.2 + Math.PI); 
+            
+            if (obj.fishImageIndex !== undefined && obj.fishImageIndex !== null && fishImages[obj.fishImageIndex].complete && fishImages[obj.fishImageIndex].naturalWidth !== 0) {
+                const imgSize = obj.radius * 3.8; // 画像を少し大きめに表示する
+                ctx.drawImage(fishImages[obj.fishImageIndex], -imgSize / 2, -imgSize / 2, imgSize, imgSize);
+            } else {
+                ctx.fillStyle = obj.color;
+                ctx.beginPath(); ctx.ellipse(0, 0, obj.radius * 0.6, obj.radius, 0, 0, Math.PI * 2); ctx.fill();
+                
+                ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-obj.radius*0.3, -obj.radius*0.3); ctx.lineTo(obj.radius*0.3, -obj.radius*0.3);
+                ctx.moveTo(-obj.radius*0.35, 0); ctx.lineTo(obj.radius*0.35, 0);
+                ctx.moveTo(-obj.radius*0.3, obj.radius*0.3); ctx.lineTo(obj.radius*0.3, obj.radius*0.3);
+                ctx.stroke();
+
+                ctx.fillStyle = 'white'; ctx.beginPath();
+                ctx.arc(-obj.radius*0.2, obj.radius*0.4, obj.radius*0.17, 0, Math.PI * 2); 
+                ctx.arc(obj.radius*0.2, obj.radius*0.4, obj.radius*0.17, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = 'black'; ctx.beginPath();
+                ctx.arc(-obj.radius*0.2, obj.radius*0.45, obj.radius*0.06, 0, Math.PI * 2);
+                ctx.arc(obj.radius*0.2, obj.radius*0.45, obj.radius*0.06, 0, Math.PI * 2); ctx.fill();
+
+                ctx.fillStyle = obj.color; ctx.beginPath();
+                const tailWag = Math.sin(obj.oscillation * 3) * (obj.radius*0.15); 
+                ctx.moveTo(0, -obj.radius + (obj.radius*0.15));
+                ctx.lineTo(-obj.radius*0.3 + tailWag, -obj.radius - (obj.radius*0.4));
+                ctx.lineTo(obj.radius*0.3 + tailWag, -obj.radius - (obj.radius*0.4)); ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function drawGoldenShrimp(obj) {
+            ctx.save();
+            ctx.translate(obj.x, obj.y);
+            const swimAngle = Math.sin(obj.oscillation * 2) * 0.2;
+            ctx.rotate(swimAngle + Math.PI); // 180度回転
+
+            if (goldenShrimpImage.complete && goldenShrimpImage.naturalWidth > 0) {
+                // 発光エフェクト（画像の周りに少し光を残す）
+                ctx.shadowColor = 'rgba(255, 215, 0, 0.8)';
+                ctx.shadowBlur = 20;
+
+                const imgSize = obj.radius * 3.5;
+                ctx.drawImage(goldenShrimpImage, -imgSize / 2, -imgSize / 2, imgSize, imgSize);
+            } else {
+                // フォールバック用の黄色い丸
+                ctx.fillStyle = 'gold';
+                ctx.beginPath();
+                ctx.arc(0, 0, obj.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        function drawCoin(obj) {
+            ctx.save(); ctx.translate(obj.x, obj.y);
+            ctx.rotate(obj.rotation);
+            
+            const r = obj.radius;
+            const imgWidth = r * 3.6; 
+            const imgHeight = r * 2.0; 
+            
+            if (coinImage.complete && coinImage.naturalWidth > 0) {
+                ctx.drawImage(coinImage, -imgWidth / 2, -imgHeight / 2, imgWidth, imgHeight);
+            } else {
+                ctx.fillStyle = '#FFD700'; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+                ctx.strokeStyle = '#F57F17'; ctx.lineWidth = 4; ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        function drawUrchin(obj) {
+            ctx.save(); ctx.translate(obj.x, obj.y); ctx.rotate(obj.rotation);
+            if (urchinImage.complete && urchinImage.naturalWidth > 0) {
+                const imgSize = obj.radius * 2.8; 
+                ctx.drawImage(urchinImage, -imgSize / 2, -imgSize / 2, imgSize, imgSize);
+            } else {
+                ctx.fillStyle = '#212121'; ctx.beginPath(); ctx.arc(0, 0, obj.radius, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function drawFrozenObject(obj) {
+            const tempType = obj.type;
+            obj.type = obj.originalType;
+            if (obj.type === 'fish' || obj.type === 'golden_fish') drawFish(obj);
+            else if (obj.type === 'urchin') drawUrchin(obj);
+            obj.type = tempType;
+
+            ctx.save(); ctx.translate(obj.x, obj.y); ctx.rotate(obj.rotation);
+            
+            // 拡縮アニメーションをscaleで行う（フォント再計算によるかくつきを防ぐ）
+            const pulse = 1.0 + Math.sin(Date.now() / 100) * 0.1;
+            ctx.scale(pulse, pulse);
+            
+            const r = obj.radius * 1.3; // 基準サイズ
+            
+            ctx.fillStyle = 'rgba(179, 229, 252, 0.75)'; // 氷の色
+            ctx.strokeStyle = '#FFFFFF'; 
+            ctx.lineWidth = 4;
+            
+            ctx.beginPath(); 
+            if (ctx.roundRect) {
+                ctx.roundRect(-r, -r, r * 2, r * 2, r * 0.3);
+            } else {
+                ctx.rect(-r, -r, r * 2, r * 2);
+            }
+            ctx.fill(); ctx.stroke();
+
+            // 処理が重い shadowBlur の代わりに外側に薄い水色の枠を描画して光を表現
+            ctx.strokeStyle = 'rgba(0, 229, 255, 0.4)';
+            ctx.lineWidth = 8;
+            ctx.stroke();
+            
+            // 氷の結晶マーク（絵文字の描画負荷によるかくつきを完全に防ぐため、線画で描画）
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.lineWidth = 3;
+            const sfRadius = obj.radius * 0.6;
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) {
+                ctx.moveTo(0, 0);
+                ctx.lineTo(0, sfRadius);
+                ctx.moveTo(0, sfRadius * 0.4);
+                ctx.lineTo(sfRadius * 0.2, sfRadius * 0.7);
+                ctx.moveTo(0, sfRadius * 0.4);
+                ctx.lineTo(-sfRadius * 0.2, sfRadius * 0.7);
+                ctx.rotate(Math.PI / 3);
+            }
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        function drawHeart(obj) {
+            ctx.save(); ctx.translate(obj.x, obj.y);
+            
+            // 鼓動の大きさを強調
+            const pulse = 1.0 + Math.sin(Date.now() / 150) * 0.15;
+            ctx.scale(pulse, pulse); 
+            
+            const r = obj.radius * 0.65; // 少し大きめに
+            
+            // 立体感を出すためのグラデーション
+            const gradient = ctx.createRadialGradient(0, -r*0.3, r*0.1, 0, 0, r*1.5);
+            gradient.addColorStop(0, '#FFCDD2'); // 中心は白っぽく
+            gradient.addColorStop(0.3, '#FF5252'); // 鮮やかな赤
+            gradient.addColorStop(1, '#D50000'); // 縁は濃い赤
+
+            ctx.fillStyle = gradient;
+            
+            // 発光エフェクト（ドロップシャドウで表現）
+            ctx.shadowColor = 'rgba(255, 82, 82, 0.8)';
+            ctx.shadowBlur = 20;
+
+            ctx.beginPath();
+            ctx.moveTo(0, r * 1.1);
+            ctx.bezierCurveTo(-r * 2.1, r * 0.2, -r * 1.8, -r * 2.0, 0, -r * 0.8);
+            ctx.bezierCurveTo(r * 1.8, -r * 2.0, r * 2.1, r * 0.2, 0, r * 1.1);
+            ctx.fill();
+
+            // 影をリセット
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+
+            // 白いハイライト用の縁取り
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // 外側にふんわりとしたオーラ
+            ctx.strokeStyle = 'rgba(255, 82, 82, 0.4)';
+            ctx.lineWidth = 8;
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        function drawIceCube(obj) {
+            ctx.save(); ctx.translate(obj.x, obj.y); ctx.rotate(obj.rotation);
+            
+            // 拡縮アニメーションをscaleで行う
+            const pulse = 1.0 + Math.sin(Date.now() / 150) * 0.15;
+            ctx.scale(pulse, pulse);
+            
+            const r = obj.radius * 1.1;
+            
+            ctx.fillStyle = 'rgba(179, 229, 252, 0.9)'; // 鮮やかなアイスブルー
+            ctx.strokeStyle = '#FFFFFF'; 
+            ctx.lineWidth = 4;
+            
+            // 立体感を出すためにドロップシャドウを追加
+            ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+            ctx.shadowBlur = 8;
+            ctx.shadowOffsetY = 4;
+            
+            ctx.beginPath(); 
+            if (ctx.roundRect) {
+                ctx.roundRect(-r, -r, r * 2, r * 2, r * 0.3);
+            } else {
+                ctx.rect(-r, -r, r * 2, r * 2);
+            }
+            ctx.fill(); 
+            ctx.stroke();
+            
+            // これ以降の枠線や雪のマークに影が重ならないようにリセット
+            ctx.shadowColor = 'transparent';
+            ctx.shadowBlur = 0;
+            ctx.shadowOffsetY = 0;
+            
+            // 重い shadowBlur を使わず、太い半透明な枠で発光を表現
+            ctx.strokeStyle = 'rgba(0, 229, 255, 0.4)';
+            ctx.lineWidth = 8;
+            ctx.stroke();
+            
+            // 中に雪の結晶マークを描画（かくつき防止の線画）
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 3;
+            const sfRadius = obj.radius * 0.6;
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) {
+                ctx.moveTo(0, 0);
+                ctx.lineTo(0, sfRadius);
+                ctx.moveTo(0, sfRadius * 0.4);
+                ctx.lineTo(sfRadius * 0.2, sfRadius * 0.7);
+                ctx.moveTo(0, sfRadius * 0.4);
+                ctx.lineTo(-sfRadius * 0.2, sfRadius * 0.7);
+                ctx.rotate(Math.PI / 3);
+            }
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        function loop() {
+            if (gameState === 'PAUSED' || gameState === 'GAMEOVER' || gameState === 'STARTING') return;
+
+            // タイトル画面（練習モード）でのオブジェクト生成
+            if (gameState === 'START') {
+                if (document.fullscreenElement) {
+                    if (fullscreenHint) fullscreenHint.classList.add('hidden');
+                    if (Math.random() < 0.05 && objects.length < 15) {
+                        objects.push(createObject(false));
+                    }
+                } else {
+                    // 全画面でない時は練習用オブジェクトをクリアし、ヒントを表示
+                    if (fullscreenHint) fullscreenHint.classList.remove('hidden');
+                    objects = [];
+                }
+            }
+
+            // コインマグネットの回復チェック
+            if (typeof skills !== 'undefined' && skills.bubble) {
+                if (skills.bubble.wasReady === undefined) {
+                    skills.bubble.wasReady = (skills.bubble.cooldown <= 0);
+                }
+                const isBubbleReady = skills.bubble.cooldown <= 0;
+                
+                if (isBubbleReady && !skills.bubble.wasReady) {
+                    if (typeof player !== 'undefined') {
+                        player.recoveryFlashTimer = 20;
+                        player.recoveryFlashColor = '#facc15'; // イエローパネル色
+                    }
+                    playMagnetRecoverSound();
+                    skills.bubble.wasReady = true;
+                } else if (!isBubbleReady) {
+                    skills.bubble.wasReady = false;
+                }
+            }
+
+            // 氷の盾の回復チェック
+            if (typeof skills !== 'undefined' && skills.shield) {
+                if (skills.shield.wasReady === undefined) {
+                    skills.shield.wasReady = (skills.shield.cooldown <= 0 && !skills.shield.active);
+                }
+                const isShieldReady = skills.shield.cooldown <= 0 && !skills.shield.active;
+                
+                if (isShieldReady && !skills.shield.wasReady) {
+                    if (typeof player !== 'undefined') {
+                        player.recoveryFlashTimer = 20;
+                        player.recoveryFlashColor = '#22d3ee'; // シアンパネル色
+                    }
+                    playShieldRecoverSound();
+                    skills.shield.wasReady = true;
+                } else if (!isShieldReady) {
+                    skills.shield.wasReady = false;
+                }
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (player.eatingTimer > 0) player.eatingTimer--;
+            if (player.damageTimer > 0) player.damageTimer--;
+            if (player.lifeDisplayTimer > 0) player.lifeDisplayTimer--;
+            if (skills.bubble.cooldown > 0) skills.bubble.cooldown--;
+            
+            if (skills.shield.active) {
+                skills.shield.timer--;
+                if (skills.shield.timer <= 0) {
+                    skills.shield.active = false;
+                    skills.shield.cooldown = skills.shield.maxCooldown;
+                }
+            } else if (skills.shield.cooldown > 0) skills.shield.cooldown--;
+            
+            updateSkillUI();
+
+            // 視線入力モードの場合、mouse.xを視線座標で更新（二重スムージング付き）
+            if (gazeInputEnabled && gazeTracker && gazeTracker.faceDetected) {
+                mouse.x = gazeTracker.getScreenX();
+                // デバッグバーのインジケーター更新
+                if (gazeDebugIndicator) {
+                    const pct = (mouse.x / 1920) * 100;
+                    gazeDebugIndicator.style.left = pct + '%';
+                }
+                gazeSmoothedPlayerX += (mouse.x - gazeSmoothedPlayerX) * 1.0;
+                player.x = gazeSmoothedPlayerX;
+            } else {
+                player.x = mouse.x;
+                gazeSmoothedPlayerX = mouse.x; // マウス操作時は即時同期
+            }
+            player.y = mouse.y;
+
+            for (let i = objects.length - 1; i >= 0; i--) {
+                let obj = objects[i];
+
+                if (obj.sucked) {
+                    obj.x += (player.x - obj.x) * 0.15; 
+                    obj.y += (player.y - obj.y) * 0.15;
+                    obj.radius *= 0.85; obj.rotation += 0.3; 
+
+                    if (obj.radius < 3) {
+                        if (skills.shield.active && obj.type === 'urchin') bounceUrchin(obj, player);
+                        else {
+                            if (obj.type === 'fish' || obj.type === 'golden_fish') {
+                                playPakuSound(); 
+                                if (gameState === 'PLAYING') {
+                                    eatFish(obj.type === 'golden_fish'); 
+                                    if (obj.type === 'golden_fish') applyItemEffect(obj.type);
+                                }
+                                createParticles(player.x, player.y, obj.color);
+                            } else if (obj.type === 'urchin') {
+                                playZakuSound(); 
+                                player.damageTimer = 30; 
+                                if (gameState === 'PLAYING') {
+                                    if (loseLife()) return;
+                                }
+                                createParticles(player.x, player.y, '#212121');
+                            } else if (obj.type === 'coin' || obj.type === 'frozen_object') {
+                                if (gameState === 'PLAYING') {
+                                    score += 500; 
+                                    scoreDisplay.textContent = `スコア: ${score} ポイント`; 
+                                    player.eatingTimer = 20; 
+                                }
+                                if (obj.type === 'coin') playCoinSound(); else { playGoldenFishSound(); playIceCubeSound(); }
+                                createParticles(player.x, player.y, obj.type === 'frozen_object' ? '#B3E5FC' : '#FFD700');
+                            } else if (['heart', 'ice_cube'].includes(obj.type)) {
+                                if (obj.type === 'heart') playHeartSound(); else playIceCubeSound();
+                                createParticles(player.x, player.y, obj.color); 
+                                if (gameState === 'PLAYING') {
+                                    applyItemEffect(obj.type);
+                                }
+                            }
+                            objects.splice(i, 1);
+                        }
+                        continue;
+                    }
+                } else {
+                    if (obj.type !== 'frozen_object') {
+                        // ウニは落下加速度（重力）も少し調整（1.2 -> 1.05に緩和）
+                        if (obj.type === 'urchin') {
+                            obj.vy += gravity * 1.05;
+                        } else {
+                            obj.vy += gravity;
+                        }
+                        
+                        if (obj.type !== 'urchin' || obj.bounced) {
+                            obj.vx *= FRICTION; 
+                        }
+                        obj.vy *= FRICTION;
+                        obj.oscillation += 0.1; obj.rotation += 0.05; 
+                        if (obj.type === 'fish') {
+                            obj.x += Math.sin(obj.oscillation * 0.5) * 0.5;
+                        } else if (obj.type === 'golden_fish') {
+                            // エビ特有の「ダッシュ＆ストップ」の動き
+                            let cycle = obj.oscillation % (Math.PI * 2); // 周期をゆっくり（約1秒間隔）にする
+                            if (cycle < 0.5) {
+                                obj.vy += 2.0; // ダッシュ力を半減させ、よりゆっくり落下させる
+                            } else if (cycle > 2.0) {
+                                obj.vy *= 0.8; // フワッと長めに停滞する
+                            }
+                            obj.x += Math.sin(obj.oscillation * 1.5) * 0.5; // 左右の揺れもさらにゆっくりに
+                        }
+                    } else {
+                        obj.rotation += 0.01; obj.vy *= 0.9; obj.vx *= 0.9;
+                        if (obj.freezeTimer > 0) {
+                            obj.freezeTimer--;
+                            if (obj.freezeTimer <= 0) {
+                                obj.type = 'coin'; obj.radius = 68; obj.color = '#FFD700'; 
+                                createParticles(obj.x, obj.y, '#B3E5FC'); 
+                            }
+                        }
+                    }
+
+                    if (obj.type === 'golden_fish' && Math.random() < 0.4) {
+                        particles.push({
+                            type: 'star', x: obj.x + (Math.random() - 0.5) * obj.radius * 1.5, y: obj.y + (Math.random() - 0.5) * obj.radius * 1.5,
+                            vx: (Math.random() - 0.5) * 1, vy: Math.random() * -2, 
+                            life: 1.0, color: Math.random() > 0.5 ? '#FFD700' : '#FFF', size: Math.random() * 6 + 2,
+                            rotation: Math.random() * Math.PI * 2, rotSpeed: (Math.random() - 0.5) * 0.2
+                        });
+                    }
+
+                    obj.x += obj.vx; obj.y += obj.vy;
+
+                    // bounced（氷の盾で弾かれた）ウニも含めて、すべて左右の壁で跳ね返る
+                    if (obj.x - obj.radius < 0) { obj.x = obj.radius; obj.vx *= -1; }
+                    if (obj.x + obj.radius > canvas.width) { obj.x = canvas.width - obj.radius; obj.vx *= -1; }
+
+                    if (obj.y < -1000) { objects.splice(i, 1); continue; }
+
+                    if (obj.type === 'urchin') {
+                        // ウニ同士の衝突判定と反射
+                        for (let j = 0; j < i; j++) {
+                            let other = objects[j];
+                            if (other.type === 'urchin' && !other.sucked) {
+                                let dx = obj.x - other.x;
+                                let dy = obj.y - other.y;
+                                let dist = Math.sqrt(dx * dx + dy * dy);
+                                let minDist = obj.radius + other.radius;
+                                
+                                if (dist < minDist && dist > 0) {
+                                    // 押し出し
+                                    let overlap = minDist - dist;
+                                    let nx = dx / dist;
+                                    let ny = dy / dist;
+                                    
+                                    obj.x += nx * overlap / 2;
+                                    obj.y += ny * overlap / 2;
+                                    other.x -= nx * overlap / 2;
+                                    other.y -= ny * overlap / 2;
+                                    
+                                    // 速度の交換（反射）
+                                    let p = (obj.vx * nx + obj.vy * ny - other.vx * nx - other.vy * ny);
+                                    
+                                    obj.vx -= p * nx * 0.9;
+                                    obj.vy -= p * ny * 0.9;
+                                    other.vx += p * nx * 0.9;
+                                    other.vy += p * ny * 0.9;
+                                }
+                            }
+                        }
+
+                        // 弾かれたウニが魚に当たる判定
+                        if (isSkillEnabled && obj.bounced) {
+                            for (let j = 0; j < objects.length; j++) {
+                                let other = objects[j];
+                                if (i !== j && !other.sucked && (other.type === 'fish' || other.type === 'frozen_object')) {
+                                    if (checkCollisionCircle(obj, other)) {
+                                        other.type = 'coin'; other.radius = 68; other.color = '#FFD700'; 
+                                        createParticles(other.x, other.y, '#FFD700');
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    let caught = checkCollisionCircle(obj, player);
+
+                    if (caught) {
+                        if (skills.shield.active && obj.type === 'urchin') bounceUrchin(obj, player);
+                        else {
+                            if (obj.type === 'fish' || obj.type === 'golden_fish') {
+                                playPakuSound(); 
+                                if (gameState === 'PLAYING') {
+                                    eatFish(obj.type === 'golden_fish'); 
+                                    if (obj.type === 'golden_fish') applyItemEffect(obj.type);
+                                }
+                                createParticles(obj.x, obj.y, obj.color);
+                            } else if (obj.type === 'urchin') {
+                                playZakuSound(); 
+                                player.damageTimer = 30; 
+                                if (gameState === 'PLAYING') {
+                                    if (loseLife()) return;
+                                }
+                            } else if (obj.type === 'coin' || obj.type === 'frozen_object') {
+                                if (gameState === 'PLAYING') {
+                                    score += 500; 
+                                    scoreDisplay.textContent = `スコア: ${score} ポイント`; 
+                                    player.eatingTimer = 20; 
+                                }
+                                if (obj.type === 'coin') playCoinSound(); else { playGoldenFishSound(); playIceCubeSound(); }
+                                createParticles(obj.x, obj.y, obj.type === 'frozen_object' ? '#B3E5FC' : '#FFD700');
+                            } else if (['heart', 'ice_cube'].includes(obj.type)) {
+                                if (obj.type === 'heart') playHeartSound(); else playIceCubeSound();
+                                createParticles(obj.x, obj.y, obj.color); 
+                                if (gameState === 'PLAYING') {
+                                    applyItemEffect(obj.type);
+                                }
+                            }
+                            objects.splice(i, 1);
+                        }
+                        continue;
+                    }
+
+                    if (obj.y - obj.radius > canvas.height) { objects.splice(i, 1); continue; }
+                }
+
+                if (obj.sucked) {
+                    ctx.fillStyle = 'rgba(255, 235, 59, 0.6)'; ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'; ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.arc(obj.x, obj.y, obj.radius * 1.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                }
+
+                if (obj.type === 'fish') drawFish(obj);
+                else if (obj.type === 'golden_fish') drawGoldenShrimp(obj);
+                else if (obj.type === 'frozen_object') drawFrozenObject(obj);
+                else if (obj.type === 'coin') drawCoin(obj);
+                else if (obj.type === 'urchin') drawUrchin(obj);
+                else if (obj.type === 'heart') drawHeart(obj);
+                else if (obj.type === 'ice_cube') drawIceCube(obj);
+            }
+
+            ctx.globalCompositeOperation = 'lighter';
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                if (p.type === 'bubble' && p.sucked) { p.x += (player.x - p.x) * 0.1; p.y += (player.y - p.y) * 0.1; p.size *= 0.95; } 
+                else { p.x += p.vx; p.y += p.vy; }
+
+                p.life -= 0.02; 
+                if (p.life <= 0) { particles.splice(i, 1); continue; }
+                
+                ctx.globalAlpha = p.life;
+                if (p.type === 'ring') {
+                    p.size += p.expandSpeed; ctx.strokeStyle = p.color; ctx.lineWidth = 4 * p.life; 
+                    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.stroke();
+                } else if (p.type === 'ice_area') {
+                    p.currentRadius += (p.maxRadius - p.currentRadius) * 0.2; 
+                    ctx.fillStyle = `rgba(179, 229, 252, ${p.life * 0.3})`; ctx.strokeStyle = `rgba(255, 255, 255, ${p.life * 0.8})`;
+                    ctx.lineWidth = 8 * p.life; ctx.beginPath(); ctx.arc(p.x, p.y, p.currentRadius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                } else if (p.type === 'star') {
+                    p.rotation += p.rotSpeed; p.vy += 0.3; 
+                    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rotation); ctx.fillStyle = p.color; ctx.beginPath();
+                    for(let j=0; j<5; j++) {
+                        ctx.lineTo(Math.cos((18+j*72)/180*Math.PI)*p.size, -Math.sin((18+j*72)/180*Math.PI)*p.size);
+                        ctx.lineTo(Math.cos((54+j*72)/180*Math.PI)*p.size*0.5, -Math.sin((54+j*72)/180*Math.PI)*p.size*0.5);
+                    }
+                    ctx.closePath(); ctx.fill(); ctx.restore();
+                } else if (p.type === 'mini_ice') {
+                    p.rotation += p.rotSpeed; p.vy += 0.4; 
+                    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rotation);
+                    const r = p.size; ctx.fillStyle = p.color; ctx.strokeStyle = `rgba(255, 255, 255, ${p.life})`; ctx.lineWidth = 1.5;
+                    ctx.beginPath(); 
+                    if (ctx.roundRect) { ctx.roundRect(-r, -r, r * 2, r * 2, r * 0.2); } else { ctx.rect(-r, -r, r * 2, r * 2); }
+                    ctx.fill(); ctx.stroke(); ctx.restore();
+                } else if (p.type === 'bubble') {
+                    ctx.fillStyle = p.color; ctx.strokeStyle = `rgba(255,255,255,${p.life})`; ctx.lineWidth = 2;
+                    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                }
+                ctx.globalAlpha = 1.0;
+            }
+            
+            ctx.globalCompositeOperation = 'source-over';
+            drawPenguin(player.x, player.y, player.radius);
+
+            // ★ ペンギンのすぐ下に常にライフを表示する
+            ctx.save();
+            ctx.font = "bold 40px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif";
+            ctx.fillStyle = "#FF0000"; // 色が他の描画設定に引きずられないように明示的に指定
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.shadowColor = "rgba(0,0,0,0.6)";
+            ctx.shadowBlur = 6;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 2;
+            
+            if (gameState !== 'START') {
+                let currentHearts = "";
+                for(let i = 0; i < lives; i++) currentHearts += "❤️";
+                if(lives <= 0) currentHearts = "💔";
+                
+                // ペンギンのサイズが変わっても見た目の距離が一定になるように、画像の描画サイズ(radius * 1.1)を基準にする
+                let lifeYPos = player.y + (player.radius * 1.1) - 25;
+                // 最大サイズになった時に画面下端で見切れないよう制限をかける
+                lifeYPos = Math.min(lifeYPos, canvas.height - 25);
+                
+                // ライフが1のときは少し点滅させる（透明度を変化させる）
+                if (lives === 1) {
+                    ctx.globalAlpha = 0.5 + Math.sin(Date.now() / 150) * 0.5;
+                } else {
+                    ctx.globalAlpha = 1.0;
+                }
+                
+                ctx.fillText(currentHearts, player.x, lifeYPos);
+            }
+            ctx.restore();
+
+            if (skills.bubble.active) {
+                skills.bubble.animationPhase += 40; 
+                const alpha = Math.max(0, 1 - skills.bubble.animationPhase / skills.bubble.radius);
+                if (alpha > 0) {
+                    ctx.fillStyle = `rgba(255, 215, 0, ${alpha * 0.2})`; ctx.strokeStyle = `rgba(255, 215, 0, ${alpha})`;
+                    ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(player.x, player.y, skills.bubble.animationPhase, 0, Math.PI * 2);
+                    ctx.fill(); ctx.stroke();
+                } else { skills.bubble.active = false; }
+            }
+
+            // 残り時間に応じて画面の色調を変化させる（暗く・赤みがかる）
+            if (gameState === 'PLAYING' && timeLeft <= 20) {
+                let urgency = Math.max(0, Math.min(1, (20 - timeLeft) / 20));
+                ctx.save();
+                ctx.globalAlpha = urgency * 0.15;
+                ctx.fillStyle = timeLeft <= 10 ? '#330000' : '#331a00';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.restore();
+            }
+
+            requestAnimationFrame(loop);
+        }
+
+        // 保存された設定を読み込む
+        loadSettings();
+
+        // 初期状態で練習モード（およびタイトルUI）を表示
+        if (uiLayer) uiLayer.classList.remove('hidden');
+        if (timeContainer) timeContainer.style.opacity = "0"; // 最初はタイマーだけ隠す
+        loop();
+
+        // ページロード時に自動で頭の動きをONにする
+        setTimeout(() => {
+            if (typeof toggleGazeInput === 'function' && !gazeInputEnabled) {
+                toggleGazeInput();
+            }
+        }, 500);
+
+    </script>
+</body>
+</html>
