@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
@@ -476,18 +476,21 @@
                     <div class="flex-1"></div>
 
                     <!-- 右側：アクションボタン -->
-                    <div class="flex flex-row items-center gap-4 bg-white/60 backdrop-blur-md p-4 rounded-3xl border border-white/50 shadow-sm">
-                        <button id="settingsButtonStart" class="ice-btn bg-gray-200 border-gray-100 shadow-gray-400 font-bold py-3 px-6 rounded-full text-lg flex items-center">
+                    <div class="grid grid-cols-2 gap-3 bg-white/60 backdrop-blur-md p-4 rounded-3xl border border-white/50 shadow-sm">
+                        <button id="settingsButtonStart" class="ice-btn bg-gray-200 border-gray-100 shadow-gray-400 font-bold py-3 px-4 rounded-full text-lg flex justify-center items-center w-full">
                             <span class="mr-2">⚙️</span>設定
                         </button>
-                        <button id="gazeToggleBtn" class="gaze-toggle-btn hidden" title="Webカメラの頭の動きで操作">
-                            🙂 頭の動き
+                        <button id="startFullscreenButton" class="ice-btn bg-gray-400 border-gray-200 shadow-gray-600 font-bold py-3 px-4 rounded-full text-lg flex justify-center items-center w-full">
+                            全画面
                         </button>
-                        <button id="startButton" class="ice-btn font-bold py-3 px-10 rounded-full text-2xl">
+                        <button id="howToPlayButton" class="ice-btn bg-blue-300 border-blue-200 shadow-blue-500 font-bold py-3 px-4 rounded-full text-lg flex justify-center items-center text-white w-full">
+                            📖 あそびかた
+                        </button>
+                        <button id="startButton" class="ice-btn font-bold py-3 px-4 rounded-full text-2xl flex justify-center items-center w-full">
                             スタート
                         </button>
-                        <button id="startFullscreenButton" class="ice-btn bg-gray-400 border-gray-200 shadow-gray-600 font-bold py-3 px-6 rounded-full text-lg">
-                            全画面
+                        <button id="gazeToggleBtn" class="gaze-toggle-btn hidden col-span-2 justify-center" title="Webカメラの頭の動きで操作">
+                            🙂 頭の動き
                         </button>
                     </div>
 
@@ -538,7 +541,7 @@
                             <p id="iceCubeInstruction" class="text-xl mt-2">🧊 <span class="text-blue-500">氷のキューブ</span>：画面の時間が止まるよ！</p>
                         </div>
 
-                        <div id="skillInstruction" class="mt-8 pt-6 border-t-4 border-dashed border-gray-300 hidden">
+                        <div id="skillInstruction" class="mt-8 pt-6 border-t-4 border-dashed border-gray-300">
                             <p class="text-3xl text-blue-600 mb-4">✨ スキルをつかおう！</p>
                             <p>😮 口を大きく開けると <span class="text-blue-500">氷の盾</span>！</p>
                             <p class="mt-2">🤨 眉毛を上げると <span class="text-yellow-500">コインマグネット</span>！</p>
@@ -547,11 +550,8 @@
                         </div>
                     </div>
                     <div class="flex justify-center gap-6">
-                        <button id="backToSkillSelectButton" class="ice-btn font-bold py-6 px-10 rounded-full text-3xl bg-gray-400 border-gray-200 shadow-gray-600">
-                            もどる
-                        </button>
-                        <button id="startGameFinalButton" class="ice-btn font-bold py-6 px-16 rounded-full text-4xl bg-green-400 border-green-200 shadow-green-600">
-                            ゲームスタート！
+                        <button id="closeHowToPlayButton" class="ice-btn font-bold py-6 px-10 rounded-full text-3xl bg-blue-400 border-blue-200 shadow-blue-600">
+                            とじる
                         </button>
                     </div>
                 </div>
@@ -710,8 +710,8 @@
         const howToPlayScreen = document.getElementById('howToPlayScreen');
         const skillInstruction = document.getElementById('skillInstruction');
         const iceCubeInstruction = document.getElementById('iceCubeInstruction');
-        const startGameFinalButton = document.getElementById('startGameFinalButton');
-        const backToSkillSelectButton = document.getElementById('backToSkillSelectButton');
+        const howToPlayButton = document.getElementById('howToPlayButton');
+        const closeHowToPlayButton = document.getElementById('closeHowToPlayButton');
         
         const startButton = document.getElementById('startButton');
         const startFullscreenButton = document.getElementById('startFullscreenButton');
@@ -2258,15 +2258,12 @@
         function renderStartScreen() {
             if (gameState !== 'STARTING') return;
             ctx.clearRect(0, 0, canvas.width, canvas.height);
-            // 視線入力モードの場合、mouse.xを視線座標で更新（二重スムージング付き）
+            
             if (gazeInputEnabled && gazeTracker && gazeTracker.faceDetected) {
                 mouse.x = gazeTracker.getScreenX();
-                gazeSmoothedPlayerX += (mouse.x - gazeSmoothedPlayerX) * 1.0;
-                player.x = gazeSmoothedPlayerX;
-            } else {
-                player.x = mouse.x;
-                gazeSmoothedPlayerX = mouse.x; // マウス操作時は即時同期
             }
+            player.x = canvas.width / 2;
+            gazeSmoothedPlayerX = player.x;
             player.y = mouse.y;
             
             for (let i = 0; i < objects.length; i++) {
@@ -2300,10 +2297,9 @@
             // ゲーム中は感度パネルとカメラON表示を隠す
             if (gazeStatus) gazeStatus.classList.add('hidden');
             
-            titleBgmAudio.pause();
-            titleBgmAudio.currentTime = 0;
 
             // カウントダウン開始前にペンギンと初期オブジェクトを描画
+            if (typeof titleBgmAudio !== 'undefined' && titleBgmAudio) { titleBgmAudio.pause(); titleBgmAudio.currentTime = 0; }
             if (startingAnimationId) cancelAnimationFrame(startingAnimationId);
             renderStartScreen();
 
@@ -2570,11 +2566,9 @@
         }
 
         function transitionToSkillSelect() {
-            gameState = 'SKILL_SELECT';
             startScreen.classList.add('hidden');
             gameOverScreen.classList.add('hidden');
-            skillSelectScreen.classList.remove('hidden');
-            if (gazeInputEnabled && typeof startScan === 'function') startScan();
+            confirmSkillAndStart(true);
         }
 
         function confirmSkillAndStart(skillEnabled) {
@@ -2593,24 +2587,19 @@
                 iceCubeInstruction.classList.add('hidden');
             }
 
-            transitionToHowToPlay();
+            startFinalGame();
         }
 
         function transitionToHowToPlay() {
             gameState = 'HOW_TO_PLAY';
+            startScreen.classList.add('hidden');
             howToPlayScreen.classList.remove('hidden');
             if (gazeInputEnabled && typeof startScan === 'function') startScan();
         }
 
         function startFinalGame() {
-            howToPlayScreen.classList.add('hidden');
             pauseButton.classList.remove('hidden'); 
             startGame();
-        }
-
-        function backToSkillSelect() {
-            howToPlayScreen.classList.add('hidden');
-            transitionToSkillSelect();
         }
 
         function tryResumeGame() {
@@ -2631,8 +2620,8 @@
         skillOnButton.addEventListener('click', () => confirmSkillAndStart(true));
         skillOffButton.addEventListener('click', () => confirmSkillAndStart(false));
         backToTitleFromSkillButton.addEventListener('click', toTitle);
-        startGameFinalButton.addEventListener('click', startFinalGame);
-        backToSkillSelectButton.addEventListener('click', backToSkillSelect);
+        if(howToPlayButton) howToPlayButton.addEventListener('click', transitionToHowToPlay);
+        if(closeHowToPlayButton) closeHowToPlayButton.addEventListener('click', toTitle);
         pauseButton.addEventListener('click', togglePause);
         resumeButton.addEventListener('click', tryResumeGame);
         titleButton.addEventListener('click', toTitle);
@@ -3377,3 +3366,5 @@
     </script>
 </body>
 </html>
+
+
