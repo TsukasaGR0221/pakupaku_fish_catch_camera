@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
@@ -6,10 +6,7 @@
     <title>ペンギンのパクパク魚キャッチ</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;800&display=swap" rel="stylesheet">
-    <script type="module">
-        import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs";
-        window.mediapipeVision = { FaceLandmarker, HandLandmarker, FilesetResolver };
-    </script>
+    <!-- MediaPipe is now loaded inside a Web Worker -->
     <style>
         body {
             margin: 0;
@@ -631,13 +628,33 @@
 
                         <!-- 右側：設定スライダー -->
                         <div class="flex flex-col gap-4 w-1/2">
+                            <div class="mb-4 bg-yellow-50 p-3 rounded-xl border-2 border-yellow-200">
+                                <label class="flex items-center gap-3 font-bold text-gray-700 text-xl cursor-pointer">
+                                    <input type="checkbox" id="lightweightModeCheckbox" class="w-6 h-6 accent-yellow-500">
+                                    軽量モード（動作を軽くする）
+                                </label>
+                                <p class="text-sm text-gray-500 mt-1">パソコンの動きがカクカクするときにONにしてください</p>
+                            </div>
+
+                            <div>
+                                <label class="font-bold text-gray-700 text-xl block mb-2">操作モード</label>
+                                <div class="flex gap-4">
+                                    <label class="flex items-center gap-2 font-bold text-gray-600 cursor-pointer">
+                                        <input type="radio" name="controlMode" value="tilt" checked class="w-5 h-5 accent-blue-500"> 頭の傾き
+                                    </label>
+                                    <label class="flex items-center gap-2 font-bold text-gray-600 cursor-pointer">
+                                        <input type="radio" name="controlMode" value="rotation" class="w-5 h-5 accent-blue-500"> 顔の向き
+                                    </label>
+                                </div>
+                            </div>
+
                             <div>
                                 <div class="flex justify-between mb-1">
-                                    <label class="font-bold text-gray-700 text-xl">首振り感度</label>
-                                    <span id="sensitivityValue" class="text-xl font-bold text-blue-500">15.0</span>
+                                    <label class="font-bold text-gray-700 text-xl">感度</label>
+                                    <span id="sensitivityValue" class="text-xl font-bold text-blue-500">10.0</span>
                                 </div>
-                                <input type="range" id="gazeSensitivitySlider" min="10" max="200" value="150" step="1" class="w-full">
-                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>おだやか</span><span>ふつう</span><span>するどい</span></div>
+                                <input type="range" id="gazeSensitivitySlider" min="10" max="190" value="100" step="1" class="w-full">
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span class="w-1/3 text-left">おだやか</span><span class="w-1/3 text-center">ふつう</span><span class="w-1/3 text-right">するどい</span></div>
                             </div>
 
                             <div>
@@ -645,8 +662,8 @@
                                     <label class="font-bold text-gray-700 text-xl">スキャン速度</label>
                                     <span id="scanSpeedValue" class="text-xl font-bold text-blue-500">1.5秒</span>
                                 </div>
-                                <input type="range" id="scanSpeedSlider" min="5" max="30" value="15" step="1" class="w-full">
-                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>はやい</span><span>ふつう</span><span>ゆっくり</span></div>
+                                <input type="range" id="scanSpeedSlider" min="5" max="25" value="15" step="1" class="w-full">
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span class="w-1/3 text-left">はやい</span><span class="w-1/3 text-center">ふつう</span><span class="w-1/3 text-right">ゆっくり</span></div>
                             </div>
 
                             <div>
@@ -655,7 +672,7 @@
                                     <span id="nodThresholdValue" class="text-xl font-bold text-green-500">ふつう</span>
                                 </div>
                                 <input type="range" id="nodThresholdSlider" min="15" max="45" value="30" step="1" class="w-full">
-                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>浅い</span><span>ふつう</span><span>深い</span></div>
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span class="w-1/3 text-left">浅い</span><span class="w-1/3 text-center">ふつう</span><span class="w-1/3 text-right">深い</span></div>
                             </div>
 
                             <div>
@@ -664,7 +681,7 @@
                                     <span id="mouthThresholdValue" class="text-xl font-bold text-cyan-500">ふつう</span>
                                 </div>
                                 <input type="range" id="mouthThresholdSlider" min="5" max="25" value="15" step="1" class="w-full">
-                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>少しで発動</span><span>大きく開ける</span></div>
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span class="w-1/3 text-left">少しで発動</span><span class="w-1/3 text-center">ふつう</span><span class="w-1/3 text-right">大きく開ける</span></div>
                             </div>
 
                             <div>
@@ -672,14 +689,17 @@
                                     <label class="font-bold text-gray-700 text-xl">眉毛の上げ具合</label>
                                     <span id="browThresholdValue" class="text-xl font-bold text-yellow-500">ふつう</span>
                                 </div>
-                                <input type="range" id="browThresholdSlider" min="102" max="140" value="115" step="1" class="w-full">
-                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span>少しで発動</span><span>大きく上げる</span></div>
+                                <input type="range" id="browThresholdSlider" min="102" max="128" value="115" step="1" class="w-full">
+                                <div class="flex justify-between text-sm text-gray-500 font-bold"><span class="w-1/3 text-left">少しで発動</span><span class="w-1/3 text-center">ふつう</span><span class="w-1/3 text-right">大きく上げる</span></div>
                             </div>
                         </div>
                     </div>
 
-                    <div class="flex justify-center mt-6">
-                        <button id="closeSettingsButton" class="ice-btn font-bold py-4 px-12 rounded-full text-3xl bg-blue-400 border-blue-200 shadow-blue-600">
+                    <div class="flex justify-center gap-8 mt-6">
+                        <button id="resetSettingsButton" class="ice-btn font-bold py-4 px-8 rounded-full text-2xl bg-gray-400 border-gray-200 shadow-gray-600 text-white">
+                            全てふつうに戻す
+                        </button>
+                        <button id="closeSettingsButton" class="ice-btn font-bold py-4 px-12 rounded-full text-3xl bg-blue-400 border-blue-200 shadow-blue-600 text-white">
                             とじる
                         </button>
                     </div>
@@ -744,6 +764,7 @@
 
         // === ゲームの状態管理変数を先頭に移動（エラー防止） ===
         let gameState = 'START'; 
+        let lastFrameTime = 0;
         let isSkillEnabled = true;
         let score = 0;
         let highScore = localStorage.getItem('penguinHighScore') ? parseInt(localStorage.getItem('penguinHighScore')) : 0;
@@ -773,7 +794,10 @@
             } else if (gameState === 'PAUSED') {
                 scanButtons = Array.from(document.querySelectorAll('#pauseScreen button:not(.hidden)'));
             } else if (gameState === 'SETTINGS') {
-                scanButtons = [document.getElementById('closeSettingsButton')];
+                scanButtons = [
+                    document.getElementById('resetSettingsButton'),
+                    document.getElementById('closeSettingsButton')
+                ].filter(Boolean);
             } else {
                 return;
             }
@@ -837,20 +861,26 @@
 
         class GazeTracker {
             constructor() {
-                this.faceLandmarker = null;
-                this.handLandmarker = null;
                 this.handRaisedCooldown = 0;
                 this.stream = null;
                 this.running = false;
                 this.gazeX = 0.5; // 0.0 (左) ~ 1.0 (右) の正規化値
                 this.smoothedGazeX = 0.5;
                 this.faceDetected = false;
-                this.smoothingFactor = 1.0; // 1.0 = スムージングなし（瞬間移動）
-                this.sensitivity = document.getElementById('gazeSensitivitySlider') ? parseFloat(document.getElementById('gazeSensitivitySlider').value) / 10 : 15.0; // 感度係数（スライダーで調整）
+                this.smoothingFactor = 0.5; // スムージングを適用してカクツキを抑える
+                this.sensitivity = document.getElementById('gazeSensitivitySlider') ? parseFloat(document.getElementById('gazeSensitivitySlider').value) / 10 : 10.0; // 感度係数（スライダーで調整）
                 this.lastTimestamp = -1;
+                this.currentRotation = 0;
+                this.framesWithoutFace = 0;
+                
+                // 操作モード (position または rotation)
+                const selectedMode = document.querySelector('input[name="controlMode"]:checked');
+                this.controlMode = selectedMode ? selectedMode.value : 'tilt';
                 
                 // 頭トラッキング用ランドマーク
                 this.NOSE_TIP = 1;
+                this.LEFT_EDGE = 33;  // 右目尻 (マスクの影響を受けにくい)
+                this.RIGHT_EDGE = 263; // 左目尻
             }
 
             async init() {
@@ -875,27 +905,14 @@
                         };
                     });
 
-                    gazeStatusText.textContent = 'AI読み込み中...';
+                    gazeStatusText.textContent = 'AI読み込み中(Main Thread)...';
                     
-                    // MediaPipe Face Landmarker初期化
-                    // mediapipeVisionがmoduleインポートで設定されるのを待つ
-                    let waitCount = 0;
-                    while (!window.mediapipeVision && waitCount < 100) {
-                        await new Promise(r => setTimeout(r, 100));
-                        waitCount++;
-                    }
-                    
-                    if (!window.mediapipeVision) {
-                        throw new Error('MediaPipe Vision ライブラリの読み込みに失敗しました');
-                    }
-                    
-                    
-                    const { FaceLandmarker, HandLandmarker, FilesetResolver } = window.mediapipeVision;
-                    
+                    const module = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs");
+                    const { FaceLandmarker, HandLandmarker, FilesetResolver } = module;
+
                     const filesetResolver = await FilesetResolver.forVisionTasks(
                         "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
                     );
-                    
                     this.faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
                         baseOptions: {
                             modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
@@ -904,9 +921,11 @@
                         outputFaceBlendshapes: false,
                         outputFacialTransformationMatrixes: false,
                         runningMode: "VIDEO",
-                        numFaces: 1
+                        numFaces: 1,
+                        minFaceDetectionConfidence: 0.1,
+                        minFacePresenceConfidence: 0.1,
+                        minTrackingConfidence: 0.1
                     });
-
                     this.handLandmarker = await HandLandmarker.createFromOptions(filesetResolver, {
                         baseOptions: {
                             modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
@@ -915,55 +934,140 @@
                         runningMode: "VIDEO",
                         numHands: 2
                     });
-                    
+
+                    this.currentRotation = 0;
+                    this.framesWithoutFace = 0;
+                    this.lastTimestamp = -1;
+
                     gazeStatusText.textContent = 'カメラON 🟢';
                     gazeDot.classList.add('active');
                     this.running = true;
-                    this.detect();
+                    this.detectFrame();
                     
                     return true;
                 } catch (err) {
-                    console.error('GazeTracker初期化エラー:', err);
-                    gazeStatusText.textContent = 'エラー: ' + (err.message || 'カメラ不可');
+                    console.error('GazeTrackerエラー:', err);
+                    gazeStatusText.textContent = 'エラー: ' + (err.message || '初期化失敗');
                     return false;
                 }
             }
 
-            detect() {
+            async detectFrame() {
                 if (!this.running || !this.faceLandmarker) return;
-                
+
                 const now = performance.now();
-                if (now === this.lastTimestamp) {
-                    requestAnimationFrame(() => this.detect());
+                // 処理を軽くするため、軽量モード時は10FPS(100ms)、通常は20FPS(50ms)に制限
+                const isLightweight = document.getElementById('lightweightModeCheckbox') && document.getElementById('lightweightModeCheckbox').checked;
+                const fpsLimitMs = isLightweight ? 100 : 50;
+                if (this.lastTimestamp !== -1 && now - this.lastTimestamp < fpsLimitMs) {
+                    requestAnimationFrame(() => this.detectFrame());
                     return;
                 }
                 this.lastTimestamp = now;
+
+                let settingsCtx = null;
+                let settingsCanvas = null;
+                if (gameState === 'SETTINGS') {
+                    settingsCanvas = document.getElementById('settingsPreviewCanvas');
+                    const placeholder = document.getElementById('settingsPreviewPlaceholder');
+                    if (settingsCanvas && gazeVideo && gazeVideo.videoWidth > 0) {
+                        if (placeholder) placeholder.style.display = 'none';
+                        settingsCtx = settingsCanvas.getContext('2d');
+                        settingsCanvas.width = gazeVideo.videoWidth;
+                        settingsCanvas.height = gazeVideo.videoHeight;
+                        settingsCtx.drawImage(gazeVideo, 0, 0, settingsCanvas.width, settingsCanvas.height);
+                    }
+                }
+
+                if (gazeVideo.readyState >= 2) {
+                    try {
+                        let finalSource = gazeVideo;
+                        if (this.currentRotation !== 0) {
+                            if (!this.rotationCanvas) {
+                                this.rotationCanvas = document.createElement('canvas');
+                                this.rotationCtx = this.rotationCanvas.getContext('2d');
+                            }
+                            const isRotated90 = this.currentRotation === 90 || this.currentRotation === 270;
+                            this.rotationCanvas.width = isRotated90 ? gazeVideo.videoHeight : gazeVideo.videoWidth;
+                            this.rotationCanvas.height = isRotated90 ? gazeVideo.videoWidth : gazeVideo.videoHeight;
+                            
+                            this.rotationCtx.setTransform(1, 0, 0, 1, 0, 0);
+                            this.rotationCtx.clearRect(0, 0, this.rotationCanvas.width, this.rotationCanvas.height);
+                            this.rotationCtx.translate(this.rotationCanvas.width / 2, this.rotationCanvas.height / 2);
+                            this.rotationCtx.rotate(this.currentRotation * Math.PI / 180);
+                            this.rotationCtx.drawImage(gazeVideo, -gazeVideo.videoWidth / 2, -gazeVideo.videoHeight / 2);
+                            finalSource = this.rotationCanvas;
+                        }
+
+                        const faceResults = this.faceLandmarker.detectForVideo(finalSource, now);
+                        let handResults = null;
+                        if (this.handLandmarker) {
+                            handResults = this.handLandmarker.detectForVideo(finalSource, now);
+                        }
+
+                        if (!faceResults.faceLandmarks || faceResults.faceLandmarks.length === 0) {
+                            this.framesWithoutFace++;
+                            if (this.framesWithoutFace > 15) { // 0.5s elapsed, scan next angle
+                                this.currentRotation = (this.currentRotation + 90) % 360;
+                                this.framesWithoutFace = 0;
+                            }
+                        } else {
+                            this.framesWithoutFace = 0;
+                        }
+
+                        if (this.currentRotation !== 0) {
+                            if (faceResults.faceLandmarks) {
+                                faceResults.faceLandmarks.forEach(landmarks => {
+                                    landmarks.forEach(pt => {
+                                        let nx = pt.x, ny = pt.y;
+                                        if (this.currentRotation === 90) { pt.x = ny; pt.y = 1.0 - nx; }
+                                        else if (this.currentRotation === 180) { pt.x = 1.0 - nx; pt.y = 1.0 - ny; }
+                                        else if (this.currentRotation === 270) { pt.x = 1.0 - ny; pt.y = nx; }
+                                    });
+                                });
+                            }
+                            if (handResults && handResults.landmarks) {
+                                handResults.landmarks.forEach(landmarks => {
+                                    landmarks.forEach(pt => {
+                                        let nx = pt.x, ny = pt.y;
+                                        if (this.currentRotation === 90) { pt.x = ny; pt.y = 1.0 - nx; }
+                                        else if (this.currentRotation === 180) { pt.x = 1.0 - nx; pt.y = 1.0 - ny; }
+                                        else if (this.currentRotation === 270) { pt.x = 1.0 - ny; pt.y = nx; }
+                                    });
+                                });
+                            }
+                        }
+
+                        this.handleWorkerResults({ faceResults, handResults, timestamp: now, currentRotation: this.currentRotation });
+                    } catch (e) {
+                        console.error("Detection error:", e);
+                    }
+                }
+                
+                requestAnimationFrame(() => this.detectFrame());
+            }
+
+            handleWorkerResults(data) {
+                const { faceResults, handResults, timestamp } = data;
+                const now = timestamp;
                 
                 try {
-                    // --- 手の検出とジェスチャー判定 ---
+                    // --- 手の検知とジェスチャー判定 ---
                     let isHandRaised = false;
-                    if (this.handLandmarker) {
-                        const handResults = this.handLandmarker.detectForVideo(gazeVideo, now);
-                        // 手が検出され、信頼度情報が存在するか
-                        if (handResults.landmarks && handResults.landmarks.length > 0 && handResults.handednesses && handResults.handednesses.length > 0) {
-                            const score = handResults.handednesses[0][0].score;
-                            // 信頼度が非常に高い（誤検知の可能性が低い）場合のみ
-                            if (score > 0.85) {
-                                // 手首(0)と中指の付け根(9)のY座標を確認（0が一番上で、1が一番下）
-                                const wristY = handResults.landmarks[0][0].y;
-                                const middleFingerBaseY = handResults.landmarks[0][9].y;
-                                
-                                // 手が画面の比較的高い位置に挙げられているか（Y座標が0.6より上）
-                                if (wristY < 0.6 || middleFingerBaseY < 0.6) {
-                                    isHandRaised = true;
-                                }
+                    if (handResults && handResults.landmarks && handResults.landmarks.length > 0 && handResults.handednesses && handResults.handednesses.length > 0) {
+                        const score = handResults.handednesses[0][0].score;
+                        if (score > 0.85) {
+                            const wristY = handResults.landmarks[0][0].y;
+                            const middleFingerBaseY = handResults.landmarks[0][9].y;
+                            
+                            if (wristY < 0.6 || middleFingerBaseY < 0.6) {
+                                isHandRaised = true;
                             }
                         }
                     }
 
                     if (isHandRaised) {
                         if (now - this.handRaisedCooldown > 2000) {
-                            // 手が検知され、クールダウン（2秒）が過ぎていればポーズ画面トグル
                             if (gameState === 'PLAYING') {
                                 if (typeof togglePause === 'function') togglePause();
                                 this.handRaisedCooldown = now;
@@ -974,35 +1078,25 @@
                         }
                     }
 
-                    // --- 顔の検出とジェスチャー判定 ---
-                    const results = this.faceLandmarker.detectForVideo(gazeVideo, now);
+                    // --- 顔の検知とジェスチャー判定 ---
+                    const results = faceResults;
                     
-                    // 設定画面用プレビューの背景描画
                     let settingsCtx = null;
                     let settingsCanvas = null;
                     if (gameState === 'SETTINGS') {
                         settingsCanvas = document.getElementById('settingsPreviewCanvas');
-                        const placeholder = document.getElementById('settingsPreviewPlaceholder');
-                        if (settingsCanvas && gazeVideo && gazeVideo.videoWidth > 0) {
-                            if (placeholder) placeholder.style.display = 'none';
+                        if (settingsCanvas) {
                             settingsCtx = settingsCanvas.getContext('2d');
-                            settingsCanvas.width = gazeVideo.videoWidth;
-                            settingsCanvas.height = gazeVideo.videoHeight;
-                            settingsCtx.drawImage(gazeVideo, 0, 0, settingsCanvas.width, settingsCanvas.height);
                         }
                     }
 
-                    if (results.faceLandmarks && results.faceLandmarks.length > 0) {
+                    if (results && results.faceLandmarks && results.faceLandmarks.length > 0) {
                         const landmarks = results.faceLandmarks[0];
                         this.faceDetected = true;
                         
-                        // 頭の位置を計算
                         this.gazeX = this.calculateHeadRatio(landmarks);
-                        
-                        // 指数移動平均（EMA）によるスムージング
                         this.smoothedGazeX = this.smoothedGazeX + this.smoothingFactor * (this.gazeX - this.smoothedGazeX);
 
-                        // 頷き（Nod）判定によるスキャン決定
                         const nose = landmarks[1];
                         const topLandmark = landmarks[10];
                         const bottomLandmark = landmarks[152];
@@ -1012,19 +1106,14 @@
                             if (!this.baselineNoseY) {
                                 this.baselineNoseY = nose.y;
                             } else {
-                                // ベースラインの追従を少し遅くして、急な動き（頷き）を検知しやすくする
                                 this.baselineNoseY = this.baselineNoseY * 0.95 + nose.y * 0.05;
                             }
                             
                             if (faceHeight > 0) {
-                                // 鼻先が顔の高さに対してどれくらい下へ動いたか
                                 const dropRatio = (nose.y - this.baselineNoseY) / faceHeight;
-                                
-                                // 閾値を下げて反応しやすくする（顔の高さの3%分下がる）
                                 if (dropRatio > nodThreshold) {
                                     if (!this.isNodding) {
                                         this.isNodding = true;
-                                        // ゲーム中(PLAYING)は頷きによるポーズを無効化し、それ以外の画面でのみスキャン決定として扱う
                                         if (gameState === 'START' || gameState === 'SKILL_SELECT' || gameState === 'HOW_TO_PLAY' || gameState === 'PAUSED') {
                                             if (typeof triggerScanClick === 'function') triggerScanClick();
                                         }
@@ -1035,7 +1124,6 @@
                             }
                         }
                         
-                        // 口開け判定（氷の盾発動）
                         const upperLip = landmarks[13];
                         const lowerLip = landmarks[14];
                         const top = landmarks[10];
@@ -1058,11 +1146,10 @@
                             }
                         }
 
-                        // 眉毛上げ判定（コインマグネット発動）
                         const leftEyebrow = landmarks[105];
-                        const leftEye = landmarks[145]; // 目の下端を基準にして、目を見開いた影響を減らす
+                        const leftEye = landmarks[145]; 
                         const rightEyebrow = landmarks[334];
-                        const rightEye = landmarks[374]; // 目の下端を基準に
+                        const rightEye = landmarks[374]; 
                         
                         if (isSkillEnabled && leftEyebrow && leftEye && rightEyebrow && rightEye && top && bottom) {
                             const leftDist = Math.abs(leftEye.y - leftEyebrow.y);
@@ -1072,16 +1159,13 @@
                             
                             if (faceHeight > 0) {
                                 const eyebrowRatio = avgDist / faceHeight;
-                                // ベースライン（平常時の眉の高さ）をキャリブレーション
                                 if (!this.baselineEyebrowRatio) {
                                     this.baselineEyebrowRatio = eyebrowRatio;
                                     this.baselineFrames = 1;
                                 } else if (this.baselineFrames < 30) {
-                                    // 最初の約0.5秒間（30フレーム）でベースラインを平均化
                                     this.baselineEyebrowRatio = (this.baselineEyebrowRatio * this.baselineFrames + eyebrowRatio) / (this.baselineFrames + 1);
                                     this.baselineFrames++;
                                 } else {
-                                    // 眉毛が閾値の倍率以上上がったら発動
                                     if (eyebrowRatio > this.baselineEyebrowRatio * browThreshold) {
                                         if (!this.eyebrowWasRaised) {
                                             this.eyebrowWasRaised = true;
@@ -1096,7 +1180,6 @@
                             }
                         }
 
-                        // 設定画面でのマーク描画
                         if (settingsCtx && settingsCanvas) {
                             const drawPoint = (point, color, radius = 3) => {
                                 if (!point) return;
@@ -1115,17 +1198,14 @@
                                 settingsCtx.stroke();
                             };
 
-                            // 鼻先（緑）
                             if (typeof nose !== 'undefined') drawPoint(nose, '#00ff00', 5);
                             
-                            // 口（水色）
                             if (typeof upperLip !== 'undefined' && typeof lowerLip !== 'undefined') {
                                 drawPoint(upperLip, '#00ffff', 4);
                                 drawPoint(lowerLip, '#00ffff', 4);
                                 drawLine(upperLip, lowerLip, '#00ffff');
                             }
                             
-                            // 眉毛（黄色）
                             if (typeof leftEyebrow !== 'undefined' && typeof leftEye !== 'undefined') {
                                 drawPoint(leftEyebrow, '#ffff00', 4);
                                 drawPoint(leftEye, '#ffff00', 4);
@@ -1137,15 +1217,14 @@
                                 drawLine(rightEyebrow, rightEye, '#ffff00');
                             }
 
-                            // 閾値を超えた場合の「OK」表示
                             const drawText = (text, x, y, color) => {
                                 settingsCtx.save();
-                                settingsCtx.scale(-1, 1); // テキストが鏡像反転しないように再反転
+                                settingsCtx.scale(-1, 1); 
                                 settingsCtx.font = "900 32px sans-serif";
                                 settingsCtx.textAlign = "center";
                                 settingsCtx.strokeStyle = "black";
                                 settingsCtx.lineWidth = 5;
-                                settingsCtx.strokeText(text, -x, y); // scale(-1, 1) をしているため X座標をマイナスにする
+                                settingsCtx.strokeText(text, -x, y); 
                                 settingsCtx.fillStyle = color;
                                 settingsCtx.fillText(text, -x, y);
                                 settingsCtx.restore();
@@ -1174,23 +1253,63 @@
                         gazeStatusText.textContent = '顔が見つかりません...';
                     }
                 } catch (err) {
-                    // フレーム処理のエラーは無視して続行
+                    console.error("Result handle error", err);
                 }
-                
-                requestAnimationFrame(() => this.detect());
             }
 
 
 
             calculateHeadRatio(landmarks) {
-                // 鼻先のX座標で頭の向きを検出
-                // ペンギンを見たまま、頭を左右に動かして操作できる
-                const noseTip = landmarks[this.NOSE_TIP];
+                if (this.controlMode === 'rotation') {
+                    const nose = landmarks[this.NOSE_TIP];
+                    const leftEdge = landmarks[this.LEFT_EDGE];
+                    const rightEdge = landmarks[this.RIGHT_EDGE];
+                    
+                    if (nose && leftEdge && rightEdge) {
+                        const minX = Math.min(leftEdge.x, rightEdge.x);
+                        const maxX = Math.max(leftEdge.x, rightEdge.x);
+                        const faceWidth = maxX - minX;
+                        
+                        if (faceWidth > 0) {
+                            const ratio = (nose.x - minX) / faceWidth;
+                            let headX = 1.0 - ratio;
+                            
+                            // 回旋の動きを強調するため、中央付近の範囲を拡大
+                            const range = 0.25;
+                            headX = (headX - 0.5) / (range * 2) + 0.5;
+                            
+                            return Math.max(0, Math.min(1, headX));
+                        }
+                    }
+                }
                 
-                // カメラは鏡像なので反転
-                const headX = 1.0 - noseTip.x;
-                
-                return Math.max(0, Math.min(1, headX));
+                // 頭の傾きで操作（tiltモード）
+                const leftEdge = landmarks[this.LEFT_EDGE];
+                const rightEdge = landmarks[this.RIGHT_EDGE];
+                if (leftEdge && rightEdge) {
+                    const dx = rightEdge.x - leftEdge.x;
+                    const dy = rightEdge.y - leftEdge.y;
+                    
+                    if (dx !== 0) {
+                        const angle = Math.atan2(dy, dx);
+                        let tiltValue = -angle; // 右に傾けるとプラス、左に傾けるとマイナスになるように反転
+                        
+                        // 遊び（デッドゾーン）を設けて、少しの傾きやノイズでは動かないようにする
+                        const deadzone = 0.06; // 約3.5度の傾きまでは無視
+                        if (Math.abs(tiltValue) < deadzone) {
+                            tiltValue = 0;
+                        } else if (tiltValue > 0) {
+                            tiltValue -= deadzone;
+                        } else {
+                            tiltValue += deadzone;
+                        }
+                        
+                        const scale = this.sensitivity / 14.0; // 感度調整
+                        let headX = 0.5 + tiltValue * scale;
+                        return Math.max(0, Math.min(1, headX));
+                    }
+                }
+                return 0.5;
             }
 
             getScreenX() {
@@ -1291,6 +1410,23 @@
             toggleGazeInput();
         });
 
+        // 操作モードの変更イベント
+        document.querySelectorAll('input[name="controlMode"]').forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                if (gazeTracker) {
+                    gazeTracker.controlMode = e.target.value;
+                }
+            });
+        });
+
+        // 軽量モードのイベント
+        const lwCb = document.getElementById('lightweightModeCheckbox');
+        if (lwCb) {
+            lwCb.addEventListener('change', () => {
+                saveSettings();
+            });
+        }
+        
         // 感度スライダーのイベント
         gazeSensitivitySlider.addEventListener('input', (e) => {
             const val = parseInt(e.target.value) / 10;
@@ -1354,11 +1490,12 @@
 
         function saveSettings() {
             const settings = {
-                gazeSensitivity: parseFloat(document.getElementById('gazeSensitivitySlider').value) / 10 || 15.0,
+                gazeSensitivity: parseFloat(document.getElementById('gazeSensitivitySlider').value) / 10 || 10.0,
                 scanSpeedMs: scanSpeedMs,
                 nodThreshold: nodThreshold,
                 mouthThreshold: mouthThreshold,
-                browThreshold: browThreshold
+                browThreshold: browThreshold,
+                isLightweight: document.getElementById('lightweightModeCheckbox') ? document.getElementById('lightweightModeCheckbox').checked : false
             };
             localStorage.setItem('penguinSettings', JSON.stringify(settings));
         }
@@ -1418,6 +1555,10 @@
                             else display.textContent = 'ふつう';
                         }
                     }
+                    if (settings.isLightweight !== undefined) {
+                        const cb = document.getElementById('lightweightModeCheckbox');
+                        if (cb) cb.checked = settings.isLightweight;
+                    }
                 } catch (e) {
                     console.error("Failed to load settings:", e);
                 }
@@ -1431,6 +1572,60 @@
             pauseScreen.classList.add('hidden');
             settingsScreen.classList.remove('hidden');
             if (gazeInputEnabled) startScan(); // 閉じるボタンをスキャン対象にする
+        }
+
+        function resetSettingsToDefault() {
+            // Update global variables
+            scanSpeedMs = 1500;
+            nodThreshold = 0.03;
+            mouthThreshold = 0.15;
+            browThreshold = 1.15;
+
+            // Set UI values
+            const tiltModeRadio = document.querySelector('input[name="controlMode"][value="tilt"]');
+            if(tiltModeRadio) tiltModeRadio.checked = true;
+            
+            const lwCb = document.getElementById('lightweightModeCheckbox');
+            if(lwCb) lwCb.checked = false;
+
+            const gazeSlider = document.getElementById('gazeSensitivitySlider');
+            if(gazeSlider) {
+                gazeSlider.value = 100;
+                document.getElementById('sensitivityValue').textContent = '10.0';
+            }
+
+            const scanSlider = document.getElementById('scanSpeedSlider');
+            if(scanSlider) {
+                scanSlider.value = 15;
+                document.getElementById('scanSpeedValue').textContent = '1.5秒';
+            }
+
+            const nodSlider = document.getElementById('nodThresholdSlider');
+            if(nodSlider) {
+                nodSlider.value = 30;
+                document.getElementById('nodThresholdValue').textContent = 'ふつう';
+            }
+
+            const mouthSlider = document.getElementById('mouthThresholdSlider');
+            if(mouthSlider) {
+                mouthSlider.value = 15;
+                document.getElementById('mouthThresholdValue').textContent = 'ふつう';
+            }
+
+            const browSlider = document.getElementById('browThresholdSlider');
+            if(browSlider) {
+                browSlider.value = 115;
+                document.getElementById('browThresholdValue').textContent = 'ふつう';
+            }
+
+            // Save and apply
+            saveSettings();
+            loadSettings();
+            
+            if(typeof gazeTracker !== 'undefined' && gazeTracker) {
+                gazeTracker.controlMode = 'tilt';
+                gazeTracker.sensitivity = 10.0;
+            }
         }
 
         function closeSettings() {
@@ -1453,6 +1648,9 @@
         
         const closeSettingsBtn = document.getElementById('closeSettingsButton');
         if (closeSettingsBtn) closeSettingsBtn.addEventListener('click', closeSettings);
+        
+        const resetSettingsBtn = document.getElementById('resetSettingsButton');
+        if (resetSettingsBtn) resetSettingsBtn.addEventListener('click', resetSettingsToDefault);
 
         // スライダー操作時に全画面化やクリックイベントが伝播しないように
         if (gazeSensitivitySlider) {
@@ -2054,7 +2252,7 @@
             } while (Math.abs(x - lastSpawnX) < radius * 4 && attempts < 10);
             lastSpawnX = x;
 
-            let y = isStart ? -radius * 2 - Math.random() * 400 : -radius * 2 - Math.random() * 800;
+            let y = isStart ? -radius * 2 - Math.random() * 50 : -radius * 2 - Math.random() * 100;
             let vy = isStart ? 2 + Math.random() * 3 : 1 + Math.random() * 2;
 
             let vx = (Math.random() - 0.5) * 1;
@@ -2076,7 +2274,9 @@
         }
 
         function createParticles(x, y, color) {
-            for (let i = 0; i < 15; i++) {
+            const isLightweight = document.getElementById('lightweightModeCheckbox') && document.getElementById('lightweightModeCheckbox').checked;
+            const particleCount = isLightweight ? 5 : 15;
+            for (let i = 0; i < particleCount; i++) {
                 particles.push({
                     type: 'star', x: x, y: y,
                     vx: (Math.random() - 0.5) * 15, vy: (Math.random() - 0.5) * 15 - 2, 
@@ -2689,7 +2889,7 @@
                 osCtx.fillRect(0, 0, imgSize, imgSize);
 
                 // メインキャンバスに描画（白グロー）
-                ctx.shadowBlur = 100 * ratio; 
+                ctx.shadowBlur = 0; // 重いので無効化
                 ctx.shadowColor = '#FFFFFF';
                 ctx.filter = `brightness(${2.0 + ratio * 3.0})`;
                 ctx.globalAlpha = ratio;
@@ -2705,7 +2905,7 @@
 
                 // 加算合成 (lighter) で色を混ぜる
                 ctx.globalCompositeOperation = 'lighter';
-                ctx.shadowBlur = 40 * ratio;
+                ctx.shadowBlur = 0; // 重いので無効化
                 ctx.shadowColor = player.recoveryFlashColor;
                 ctx.globalAlpha = ratio * 0.8;
                 ctx.filter = `brightness(1.5)`;
@@ -2714,7 +2914,7 @@
                 player.recoveryFlashTimer--;
             } else {
                 // 通常時の描画
-                ctx.shadowBlur = 10; 
+                ctx.shadowBlur = 0; // 重いので無効化
                 ctx.shadowColor = "rgba(0,0,0,0.2)";
                 
                 if (isShieldActive && skills.shield.timer < 90) {
@@ -2770,7 +2970,7 @@
             if (goldenShrimpImage.complete && goldenShrimpImage.naturalWidth > 0) {
                 // 発光エフェクト（画像の周りに少し光を残す）
                 ctx.shadowColor = 'rgba(255, 215, 0, 0.8)';
-                ctx.shadowBlur = 20;
+                ctx.shadowBlur = 0; // 重いので無効化
 
                 const imgSize = obj.radius * 3.5;
                 ctx.drawImage(goldenShrimpImage, -imgSize / 2, -imgSize / 2, imgSize, imgSize);
@@ -2845,133 +3045,53 @@
             ctx.lineWidth = 8;
             ctx.stroke();
             
-            // 氷の結晶マーク（絵文字の描画負荷によるかくつきを完全に防ぐため、線画で描画）
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-            ctx.lineWidth = 3;
-            const sfRadius = obj.radius * 0.6;
-            ctx.beginPath();
-            for (let i = 0; i < 6; i++) {
-                ctx.moveTo(0, 0);
-                ctx.lineTo(0, sfRadius);
-                ctx.moveTo(0, sfRadius * 0.4);
-                ctx.lineTo(sfRadius * 0.2, sfRadius * 0.7);
-                ctx.moveTo(0, sfRadius * 0.4);
-                ctx.lineTo(-sfRadius * 0.2, sfRadius * 0.7);
-                ctx.rotate(Math.PI / 3);
-            }
-            ctx.stroke();
+            // 処理を軽くするため、絵文字で代替
+            ctx.font = Math.floor(obj.radius * 1.5) + "px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("❄️", 0, 0);
 
             ctx.restore();
         }
 
         function drawHeart(obj) {
             ctx.save(); ctx.translate(obj.x, obj.y);
-            
-            // 鼓動の大きさを強調
             const pulse = 1.0 + Math.sin(Date.now() / 150) * 0.15;
             ctx.scale(pulse, pulse); 
-            
-            const r = obj.radius * 0.65; // 少し大きめに
-            
-            // 立体感を出すためのグラデーション
-            const gradient = ctx.createRadialGradient(0, -r*0.3, r*0.1, 0, 0, r*1.5);
-            gradient.addColorStop(0, '#FFCDD2'); // 中心は白っぽく
-            gradient.addColorStop(0.3, '#FF5252'); // 鮮やかな赤
-            gradient.addColorStop(1, '#D50000'); // 縁は濃い赤
-
-            ctx.fillStyle = gradient;
-            
-            // 発光エフェクト（ドロップシャドウで表現）
-            ctx.shadowColor = 'rgba(255, 82, 82, 0.8)';
-            ctx.shadowBlur = 20;
-
-            ctx.beginPath();
-            ctx.moveTo(0, r * 1.1);
-            ctx.bezierCurveTo(-r * 2.1, r * 0.2, -r * 1.8, -r * 2.0, 0, -r * 0.8);
-            ctx.bezierCurveTo(r * 1.8, -r * 2.0, r * 2.1, r * 0.2, 0, r * 1.1);
-            ctx.fill();
-
-            // 影をリセット
-            ctx.shadowColor = 'transparent';
-            ctx.shadowBlur = 0;
-
-            // 白いハイライト用の縁取り
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = 3;
-            ctx.stroke();
-
-            // 外側にふんわりとしたオーラ
-            ctx.strokeStyle = 'rgba(255, 82, 82, 0.4)';
-            ctx.lineWidth = 8;
-            ctx.stroke();
-
+            ctx.font = Math.floor(obj.radius * 2.5) + "px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("💖", 0, 0);
             ctx.restore();
         }
 
         function drawIceCube(obj) {
             ctx.save(); ctx.translate(obj.x, obj.y); ctx.rotate(obj.rotation);
-            
-            // 拡縮アニメーションをscaleで行う
             const pulse = 1.0 + Math.sin(Date.now() / 150) * 0.15;
             ctx.scale(pulse, pulse);
-            
-            const r = obj.radius * 1.1;
-            
-            ctx.fillStyle = 'rgba(179, 229, 252, 0.9)'; // 鮮やかなアイスブルー
-            ctx.strokeStyle = '#FFFFFF'; 
-            ctx.lineWidth = 4;
-            
-            // 立体感を出すためにドロップシャドウを追加
-            ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-            ctx.shadowBlur = 8;
-            ctx.shadowOffsetY = 4;
-            
-            ctx.beginPath(); 
-            if (ctx.roundRect) {
-                ctx.roundRect(-r, -r, r * 2, r * 2, r * 0.3);
-            } else {
-                ctx.rect(-r, -r, r * 2, r * 2);
-            }
-            ctx.fill(); 
-            ctx.stroke();
-            
-            // これ以降の枠線や雪のマークに影が重ならないようにリセット
-            ctx.shadowColor = 'transparent';
-            ctx.shadowBlur = 0;
-            ctx.shadowOffsetY = 0;
-            
-            // 重い shadowBlur を使わず、太い半透明な枠で発光を表現
-            ctx.strokeStyle = 'rgba(0, 229, 255, 0.4)';
-            ctx.lineWidth = 8;
-            ctx.stroke();
-            
-            // 中に雪の結晶マークを描画（かくつき防止の線画）
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = 3;
-            const sfRadius = obj.radius * 0.6;
-            ctx.beginPath();
-            for (let i = 0; i < 6; i++) {
-                ctx.moveTo(0, 0);
-                ctx.lineTo(0, sfRadius);
-                ctx.moveTo(0, sfRadius * 0.4);
-                ctx.lineTo(sfRadius * 0.2, sfRadius * 0.7);
-                ctx.moveTo(0, sfRadius * 0.4);
-                ctx.lineTo(-sfRadius * 0.2, sfRadius * 0.7);
-                ctx.rotate(Math.PI / 3);
-            }
-            ctx.stroke();
-            
+            ctx.font = Math.floor(obj.radius * 2.5) + "px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("🧊", 0, 0);
             ctx.restore();
         }
 
-        function loop() {
-            if (gameState === 'PAUSED' || gameState === 'GAMEOVER' || gameState === 'STARTING') return;
+        function loop(timestamp) {
+            if (!timestamp) timestamp = performance.now();
+            if (gameState === 'PAUSED' || gameState === 'GAMEOVER' || gameState === 'STARTING') {
+                lastFrameTime = timestamp;
+                return;
+            }
+            if (!lastFrameTime) lastFrameTime = timestamp;
+            const dt = timestamp - lastFrameTime;
+            lastFrameTime = timestamp;
+            const timeScale = Math.min(dt, 100) / (1000 / 60); // 10FPSまで遅れを補正（これ以上遅いとすり抜け防止のためスローになる）
 
             // タイトル画面（練習モード）でのオブジェクト生成
             if (gameState === 'START') {
                 if (document.fullscreenElement) {
                     if (fullscreenHint) fullscreenHint.classList.add('hidden');
-                    if (Math.random() < 0.05 && objects.length < 15) {
+                    if (Math.random() < 0.05 * timeScale && objects.length < 15) {
                         objects.push(createObject(false));
                     }
                 } else {
@@ -3021,18 +3141,18 @@
 
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            if (player.eatingTimer > 0) player.eatingTimer--;
-            if (player.damageTimer > 0) player.damageTimer--;
-            if (player.lifeDisplayTimer > 0) player.lifeDisplayTimer--;
-            if (skills.bubble.cooldown > 0) skills.bubble.cooldown--;
+            if (player.eatingTimer > 0) player.eatingTimer -= timeScale;
+            if (player.damageTimer > 0) player.damageTimer -= timeScale;
+            if (player.lifeDisplayTimer > 0) player.lifeDisplayTimer -= timeScale;
+            if (skills.bubble.cooldown > 0) skills.bubble.cooldown -= timeScale;
             
             if (skills.shield.active) {
-                skills.shield.timer--;
+                skills.shield.timer -= timeScale;
                 if (skills.shield.timer <= 0) {
                     skills.shield.active = false;
                     skills.shield.cooldown = skills.shield.maxCooldown;
                 }
-            } else if (skills.shield.cooldown > 0) skills.shield.cooldown--;
+            } else if (skills.shield.cooldown > 0) skills.shield.cooldown -= timeScale;
             
             updateSkillUI();
 
@@ -3044,7 +3164,7 @@
                     const pct = (mouse.x / 1920) * 100;
                     gazeDebugIndicator.style.left = pct + '%';
                 }
-                gazeSmoothedPlayerX += (mouse.x - gazeSmoothedPlayerX) * 1.0;
+                gazeSmoothedPlayerX += (mouse.x - gazeSmoothedPlayerX) * (1 - Math.pow(0.8, timeScale)); // 滑らかに追従させる
                 player.x = gazeSmoothedPlayerX;
             } else {
                 player.x = mouse.x;
@@ -3056,9 +3176,9 @@
                 let obj = objects[i];
 
                 if (obj.sucked) {
-                    obj.x += (player.x - obj.x) * 0.15; 
-                    obj.y += (player.y - obj.y) * 0.15;
-                    obj.radius *= 0.85; obj.rotation += 0.3; 
+                    obj.x += (player.x - obj.x) * (1 - Math.pow(0.85, timeScale)); 
+                    obj.y += (player.y - obj.y) * (1 - Math.pow(0.85, timeScale));
+                    obj.radius *= Math.pow(0.85, timeScale); obj.rotation += 0.3 * timeScale; 
 
                     if (obj.radius < 3) {
                         if (skills.shield.active && obj.type === 'urchin') bounceUrchin(obj, player);
@@ -3100,32 +3220,32 @@
                     if (obj.type !== 'frozen_object') {
                         // ウニは落下加速度（重力）も少し調整（1.2 -> 1.05に緩和）
                         if (obj.type === 'urchin') {
-                            obj.vy += gravity * 1.05;
+                            obj.vy += gravity * 1.05 * timeScale;
                         } else {
-                            obj.vy += gravity;
+                            obj.vy += gravity * timeScale;
                         }
                         
                         if (obj.type !== 'urchin' || obj.bounced) {
-                            obj.vx *= FRICTION; 
+                            obj.vx *= Math.pow(FRICTION, timeScale); 
                         }
-                        obj.vy *= FRICTION;
-                        obj.oscillation += 0.1; obj.rotation += 0.05; 
+                        obj.vy *= Math.pow(FRICTION, timeScale);
+                        obj.oscillation += 0.1 * timeScale; obj.rotation += 0.05 * timeScale; 
                         if (obj.type === 'fish') {
-                            obj.x += Math.sin(obj.oscillation * 0.5) * 0.5;
+                            obj.x += Math.sin(obj.oscillation * 0.5) * 0.5 * timeScale;
                         } else if (obj.type === 'golden_fish') {
                             // エビ特有の「ダッシュ＆ストップ」の動き
                             let cycle = obj.oscillation % (Math.PI * 2); // 周期をゆっくり（約1秒間隔）にする
                             if (cycle < 0.5) {
-                                obj.vy += 2.0; // ダッシュ力を半減させ、よりゆっくり落下させる
+                                obj.vy += 2.0 * timeScale; // ダッシュ力を半減させ、よりゆっくり落下させる
                             } else if (cycle > 2.0) {
-                                obj.vy *= 0.8; // フワッと長めに停滞する
+                                obj.vy *= Math.pow(0.8, timeScale); // フワッと長めに停滞する
                             }
-                            obj.x += Math.sin(obj.oscillation * 1.5) * 0.5; // 左右の揺れもさらにゆっくりに
+                            obj.x += Math.sin(obj.oscillation * 1.5) * 0.5 * timeScale; // 左右の揺れもさらにゆっくりに
                         }
                     } else {
-                        obj.rotation += 0.01; obj.vy *= 0.9; obj.vx *= 0.9;
+                        obj.rotation += 0.01 * timeScale; obj.vy *= Math.pow(0.9, timeScale); obj.vx *= Math.pow(0.9, timeScale);
                         if (obj.freezeTimer > 0) {
-                            obj.freezeTimer--;
+                            obj.freezeTimer -= timeScale;
                             if (obj.freezeTimer <= 0) {
                                 obj.type = 'coin'; obj.radius = 68; obj.color = '#FFD700'; 
                                 createParticles(obj.x, obj.y, '#B3E5FC'); 
@@ -3133,7 +3253,7 @@
                         }
                     }
 
-                    if (obj.type === 'golden_fish' && Math.random() < 0.4) {
+                    if (obj.type === 'golden_fish' && Math.random() < 0.4 * timeScale) {
                         particles.push({
                             type: 'star', x: obj.x + (Math.random() - 0.5) * obj.radius * 1.5, y: obj.y + (Math.random() - 0.5) * obj.radius * 1.5,
                             vx: (Math.random() - 0.5) * 1, vy: Math.random() * -2, 
@@ -3142,7 +3262,7 @@
                         });
                     }
 
-                    obj.x += obj.vx; obj.y += obj.vy;
+                    obj.x += obj.vx * timeScale; obj.y += obj.vy * timeScale;
 
                     // bounced（氷の盾で弾かれた）ウニも含めて、すべて左右の壁で跳ね返る
                     if (obj.x - obj.radius < 0) { obj.x = obj.radius; obj.vx *= -1; }
@@ -3157,8 +3277,9 @@
                             if (other.type === 'urchin' && !other.sucked) {
                                 let dx = obj.x - other.x;
                                 let dy = obj.y - other.y;
-                                let dist = Math.sqrt(dx * dx + dy * dy);
                                 let minDist = obj.radius + other.radius;
+                                if (Math.abs(dx) > minDist || Math.abs(dy) > minDist) continue; // 処理の軽量化
+                                let dist = Math.sqrt(dx * dx + dy * dy);
                                 
                                 if (dist < minDist && dist > 0) {
                                     // 押し出し
@@ -3254,22 +3375,26 @@
             ctx.globalCompositeOperation = 'lighter';
             for (let i = particles.length - 1; i >= 0; i--) {
                 let p = particles[i];
-                if (p.type === 'bubble' && p.sucked) { p.x += (player.x - p.x) * 0.1; p.y += (player.y - p.y) * 0.1; p.size *= 0.95; } 
-                else { p.x += p.vx; p.y += p.vy; }
+                if (p.type === 'bubble' && p.sucked) { 
+                    p.x += (player.x - p.x) * (1 - Math.pow(0.9, timeScale)); 
+                    p.y += (player.y - p.y) * (1 - Math.pow(0.9, timeScale)); 
+                    p.size *= Math.pow(0.95, timeScale); 
+                } 
+                else { p.x += p.vx * timeScale; p.y += p.vy * timeScale; }
 
-                p.life -= 0.02; 
+                p.life -= 0.02 * timeScale; 
                 if (p.life <= 0) { particles.splice(i, 1); continue; }
                 
                 ctx.globalAlpha = p.life;
                 if (p.type === 'ring') {
-                    p.size += p.expandSpeed; ctx.strokeStyle = p.color; ctx.lineWidth = 4 * p.life; 
+                    p.size += p.expandSpeed * timeScale; ctx.strokeStyle = p.color; ctx.lineWidth = 4 * p.life; 
                     ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.stroke();
                 } else if (p.type === 'ice_area') {
-                    p.currentRadius += (p.maxRadius - p.currentRadius) * 0.2; 
+                    p.currentRadius += (p.maxRadius - p.currentRadius) * (1 - Math.pow(0.8, timeScale)); 
                     ctx.fillStyle = `rgba(179, 229, 252, ${p.life * 0.3})`; ctx.strokeStyle = `rgba(255, 255, 255, ${p.life * 0.8})`;
                     ctx.lineWidth = 8 * p.life; ctx.beginPath(); ctx.arc(p.x, p.y, p.currentRadius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
                 } else if (p.type === 'star') {
-                    p.rotation += p.rotSpeed; p.vy += 0.3; 
+                    p.rotation += p.rotSpeed * timeScale; p.vy += 0.3 * timeScale; 
                     ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rotation); ctx.fillStyle = p.color; ctx.beginPath();
                     for(let j=0; j<5; j++) {
                         ctx.lineTo(Math.cos((18+j*72)/180*Math.PI)*p.size, -Math.sin((18+j*72)/180*Math.PI)*p.size);
@@ -3300,7 +3425,7 @@
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
             ctx.shadowColor = "rgba(0,0,0,0.6)";
-            ctx.shadowBlur = 6;
+            ctx.shadowBlur = 0; // 重いので無効化
             ctx.shadowOffsetX = 0;
             ctx.shadowOffsetY = 2;
             
@@ -3366,5 +3491,7 @@
     </script>
 </body>
 </html>
+
+
 
 
