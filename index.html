@@ -758,6 +758,11 @@
 
             <div id="ui-container" class="absolute top-0 left-0 w-[1920px] h-[1080px] origin-top-left pointer-events-none">
 
+                <!-- ゲーム中カメラプレビュー用ミニウィンドウ -->
+                <div id="gamePreviewContainer" class="absolute top-[190px] right-[20px] w-[320px] h-[240px] bg-black rounded-2xl overflow-hidden border-4 border-white shadow-md z-30 hidden">
+                    <canvas id="gamePreviewCanvas" class="w-full h-full object-cover transform scale-x-[-1]"></canvas>
+                </div>
+
                 <!-- Q[UIC[ -->
 
                 <div id="ui-layer" class="z-20 absolute inset-0 hidden">
@@ -1210,6 +1215,14 @@
 
                                 </div>
 
+                            </div>
+
+                            <!-- ゲーム中カメラ表示オンオフ -->
+                            <div class="flex items-center justify-between bg-blue-50/50 p-3 rounded-2xl border border-blue-100/50">
+                                <label class="font-bold text-gray-700 text-lg cursor-pointer flex items-center gap-2 select-none" for="showGamePreviewCheckbox">
+                                    📹 ゲーム中にカメラを画面右上に表示する
+                                </label>
+                                <input type="checkbox" id="showGamePreviewCheckbox" checked class="w-6 h-6 accent-blue-500 cursor-pointer pointer-events-auto">
                             </div>
 
                             <!-- カスタムポイント設定パネル -->
@@ -1799,6 +1812,7 @@
 
         let customThreshold1 = 0.006; // ポイント1のしきい値
         let customThreshold2 = 0.006; // ポイント2のしきい値
+        let showGamePreview = true; // ゲーム中にカメラプレビューを表示するかどうか
 
         const CUSTOM_MOVE_REQUIRED_FRAMES = 8; // 連続フレーム数の要件（まばたき除外用：約270ms）
 
@@ -2064,7 +2078,13 @@
 
                 // Ey邽߁AE0FPS(100ms)ɐE
 
-                const fpsLimitMs = 50;
+                // FPS制御をゲーム状態によって動的に変化させて負荷低減
+                let fpsLimitMs = 50; 
+                if (gameState === 'PLAYING') {
+                    fpsLimitMs = 75; // ゲーム中は13.3FPSに抑えて推論負荷を大幅カット
+                } else if (gameState === 'SETTINGS') {
+                    fpsLimitMs = 40; // 設定画面はレスポンス良く
+                }
 
                 if (this.lastTimestamp !== -1 && now - this.lastTimestamp < fpsLimitMs) {
 
@@ -2100,6 +2120,21 @@
 
                     }
 
+                }
+
+                const gamePreviewContainer = document.getElementById('gamePreviewContainer');
+                if (showGamePreview && (gameState === 'PLAYING' || gameState === 'PAUSED')) {
+                    if (gamePreviewContainer) gamePreviewContainer.classList.remove('hidden');
+                    const gameCanvas = document.getElementById('gamePreviewCanvas');
+                    if (gameCanvas && gazeVideo && gazeVideo.videoWidth > 0) {
+                        const gameCtx = gameCanvas.getContext('2d');
+                        // 解像度を320x240に下げて描画負荷を削減
+                        gameCanvas.width = 320;
+                        gameCanvas.height = 240;
+                        gameCtx.drawImage(gazeVideo, 0, 0, 320, 240);
+                    }
+                } else {
+                    if (gamePreviewContainer) gamePreviewContainer.classList.add('hidden');
                 }
 
                 if (gazeVideo.readyState >= 2) {
@@ -2143,9 +2178,14 @@
                         let handResults = null;
 
                         if (this.handLandmarker) {
-
-                            handResults = this.handLandmarker.detectForVideo(finalSource, now);
-
+                            // ゲーム中・一時停止中は手検出を3フレームに1回に間引いて大幅に軽量化
+                            this.handDetectFrameCount = (this.handDetectFrameCount || 0) + 1;
+                            if ((gameState !== 'PLAYING' && gameState !== 'PAUSED') || this.handDetectFrameCount % 3 === 0) {
+                                handResults = this.handLandmarker.detectForVideo(finalSource, now);
+                                this.lastHandResults = handResults;
+                            } else {
+                                handResults = this.lastHandResults || null;
+                            }
                         }
 
                         if (!faceResults.faceLandmarks || faceResults.faceLandmarks.length === 0) {
@@ -2300,6 +2340,16 @@
                     if (gameState === 'SETTINGS') {
 
                         settingsCanvas = document.getElementById('settingsPreviewCanvas');
+
+                        if (settingsCanvas) {
+
+                            settingsCtx = settingsCanvas.getContext('2d');
+
+                        }
+
+                    } else if (showGamePreview && (gameState === 'PLAYING' || gameState === 'PAUSED')) {
+
+                        settingsCanvas = document.getElementById('gamePreviewCanvas');
 
                         if (settingsCanvas) {
 
@@ -3755,7 +3805,9 @@
 
                 customThreshold1: customThreshold1,
 
-                customThreshold2: customThreshold2
+                customThreshold2: customThreshold2,
+
+                showGamePreview: document.getElementById('showGamePreviewCheckbox')?.checked !== false
 
             };
 
@@ -3997,6 +4049,16 @@
 
                         }
 
+                    }
+
+                    if (settings.showGamePreview !== undefined) {
+                        showGamePreview = settings.showGamePreview;
+                        const checkbox = document.getElementById('showGamePreviewCheckbox');
+                        if (checkbox) checkbox.checked = showGamePreview;
+                    } else {
+                        showGamePreview = true;
+                        const checkbox = document.getElementById('showGamePreviewCheckbox');
+                        if (checkbox) checkbox.checked = true;
                     }
 
                     updateControlModeUI();
@@ -4262,6 +4324,16 @@
 
         if (closeHelpModalBtn) closeHelpModalBtn.addEventListener('click', closeHelpModal);
         if (closeHelpModalBottomBtn) closeHelpModalBottomBtn.addEventListener('click', closeHelpModal);
+
+        // ゲーム中カメラプレビューオンオフの変更イベント
+        const showGamePreviewCheckbox = document.getElementById('showGamePreviewCheckbox');
+        if (showGamePreviewCheckbox) {
+            showGamePreviewCheckbox.addEventListener('change', (e) => {
+                showGamePreview = e.target.checked;
+                saveSettings();
+            });
+            showGamePreviewCheckbox.addEventListener('click', (e) => e.stopPropagation());
+        }
 
         // EラEダー操EEE全画E化EEEリEEベントが伝EしなぁEぁE
 
